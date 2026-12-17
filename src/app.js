@@ -26,19 +26,32 @@ const adminRoutes = require('./modules/admin/adminRoutes');
 function createApp() {
   const app = express();
 
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: false,
     })
   );
 
-  const corsOrigins =
+  const allowedOrigins =
     env.CORS_ORIGINS === '*'
-      ? '*'
+      ? null
       : env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean);
-  app.use(cors({ origin: corsOrigins }));
+
+  app.use(
+    cors({
+      origin: (origin, cb) => {
+        // Allow native mobile apps / webhooks / curl (no Origin header) or wildcard dev mode
+        if (!origin || !allowedOrigins) return cb(null, true);
+        if (allowedOrigins.includes(origin)) return cb(null, true);
+        return cb(null, false);
+      },
+      credentials: true,
+    })
+  );
 
   app.use(
     express.json({
@@ -58,9 +71,20 @@ function createApp() {
     });
   });
 
-  // Serve local uploads cleanly when MEDIA_STORAGE_DRIVER=local_disk
+  // Serve local uploads cleanly with nosniff & no directory/dotfile exposure
   if (env.MEDIA_STORAGE_DRIVER === 'local_disk') {
-    app.use('/uploads', express.static(path.resolve(env.UPLOAD_DIR)));
+    app.use(
+      '/uploads',
+      express.static(path.resolve(env.UPLOAD_DIR), {
+        dotfiles: 'deny',
+        index: false,
+        maxAge: '7d',
+        setHeaders: (res) => {
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Content-Security-Policy', "default-src 'none'");
+        },
+      })
+    );
   }
 
   // Deep links, .well-known & public sharing
