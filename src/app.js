@@ -22,6 +22,7 @@ const mediaRoutes = require('./modules/media/mediaRoutes');
 const notificationRoutes = require('./modules/notifications/notificationRoutes');
 const sharingRoutes = require('./modules/sharing/sharingRoutes');
 const adminRoutes = require('./modules/admin/adminRoutes');
+const whatsappRoutes = require('./modules/whatsapp/whatsappRoutes');
 
 function createApp() {
   const app = express();
@@ -105,6 +106,7 @@ function createApp() {
   app.use('/api/media', mediaRoutes);
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/whatsapp', whatsappRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

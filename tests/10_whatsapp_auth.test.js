@@ -1,0 +1,103 @@
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const request = require('supertest');
+const { setupTestDatabase, teardownTests } = require('./helpers/testSetup');
+const { createApp } = require('../src/app');
+const { env } = require('../src/config/env');
+const { getPool } = require('../src/config/db');
+const { setMockWhatsAppSender } = require('../src/modules/whatsapp/whatsappService');
+
+describe('10. WhatsApp Baileys OTP Login & Admin Gateway', () => {
+  let app;
+  let lastPhone = null;
+  let lastOtp = null;
+  const origAdminKey = env.WHATSAPP_ADMIN_KEY;
+
+  before(async () => {
+    await setupTestDatabase();
+    env.WHATSAPP_ADMIN_KEY = 'test_wa_admin_key_123';
+    app = createApp();
+    setMockWhatsAppSender(async (digits, text) => {
+      lastPhone = digits;
+      const match = text.match(/\*(\d{6})\*/);
+      lastOtp = match ? match[1] : null;
+    });
+  });
+
+  after(async () => {
+    env.WHATSAPP_ADMIN_KEY = origAdminKey;
+    setMockWhatsAppSender(null);
+    await teardownTests();
+  });
+
+  it('rejects invalid phone numbers and protects WhatsApp admin gateway routes', async () => {
+    const badPhone = await request(app)
+      .post('/api/auth/whatsapp/request-otp')
+      .send({ phone: '12345' });
+    assert.equal(badPhone.status, 400);
+
+    const noKey = await request(app).get('/api/whatsapp/status');
+    assert.equal(noKey.status, 401);
+
+    const withKey = await request(app).get('/api/whatsapp/status?key=test_wa_admin_key_123');
+    assert.equal(withKey.status, 200);
+    assert.equal(withKey.body.senderNumber, '919157218487');
+  });
+
+  it('sends WhatsApp OTP to 7984551150, enforces cooldown & max 5 attempts, and logs user in with JWT', async () => {
+    const phone = '7984551150';
+
+    const req1 = await request(app).post('/api/auth/whatsapp/request-otp').send({ phone });
+    assert.equal(req1.status, 200);
+    assert.equal(req1.body.phoneNumber, '+917984551150');
+    assert.equal(lastPhone, '917984551150');
+    assert.ok(/^\d{6}$/.test(lastOtp));
+
+    // Cooldown enforced
+    const req2 = await request(app).post('/api/auth/whatsapp/request-otp').send({ phone });
+    assert.equal(req2.status, 429);
+    assert.equal(req2.body.code, 'OTP_COOLDOWN');
+
+    // Wrong OTP 5 times locks attempts
+    const wrongOtp = lastOtp === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) {
+      const bad = await request(app)
+        .post('/api/auth/whatsapp/verify-otp')
+        .send({ phone, otp: wrongOtp });
+      assert.equal(bad.status, 400);
+    }
+    const locked = await request(app)
+      .post('/api/auth/whatsapp/verify-otp')
+      .send({ phone, otp: lastOtp });
+    assert.equal(locked.status, 429);
+    assert.equal(locked.body.code, 'OTP_MAX_ATTEMPTS');
+
+    // Bypass cooldown and request fresh OTP
+    await getPool().execute(
+      'UPDATE phone_otp_sessions SET resend_available_at = ? WHERE phone_number = ?',
+      [new Date(Date.now() - 120000), '+917984551150']
+    );
+
+    const req3 = await request(app).post('/api/auth/whatsapp/request-otp').send({ phone });
+    assert.equal(req3.status, 200);
+
+    // Verify OTP -> returns JWT + user with NULL email and verified phone
+    const verify = await request(app)
+      .post('/api/auth/whatsapp/verify-otp')
+      .send({ phone, otp: lastOtp });
+    assert.equal(verify.status, 200);
+    assert.equal(verify.body.isNewUser, true);
+    assert.equal(verify.body.user.phoneNumber, '+917984551150');
+    assert.equal(verify.body.user.isPhoneVerified, true);
+    assert.equal(verify.body.user.email, null);
+    assert.ok(verify.body.accessToken);
+    assert.ok(verify.body.refreshToken);
+
+    // Authenticated user can call /api/users/me
+    const me = await request(app)
+      .get('/api/users/me')
+      .set('Authorization', `Bearer ${verify.body.accessToken}`);
+    assert.equal(me.status, 200);
+    assert.equal(me.body.user.phoneNumber, '+917984551150');
+  });
+});

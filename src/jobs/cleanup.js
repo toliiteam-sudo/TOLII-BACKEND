@@ -19,6 +19,7 @@ async function runCleanupPass() {
 
     // 2. Delete expired OTP sessions
     await pool.execute('DELETE FROM otp_sessions WHERE expires_at <= CURRENT_TIMESTAMP(3)');
+    await pool.execute('DELETE FROM phone_otp_sessions WHERE expires_at <= CURRENT_TIMESTAMP(3)');
 
     // 3. Complete past activities, free schedule locks, deactivate their chat rooms
     const [pastActs] = await pool.execute(

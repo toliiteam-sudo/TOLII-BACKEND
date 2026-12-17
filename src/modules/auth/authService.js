@@ -6,6 +6,8 @@ const { withTransaction, getPool } = require('../../config/db');
 const { verifyGoogleIdToken } = require('../../config/firebase');
 const { AppError } = require('../../middleware/errorHandler');
 const { sendOtpEmail } = require('./mailer');
+const { normalizeWhatsAppPhone } = require('../whatsapp/phoneUtils');
+const { sendWhatsAppText } = require('../whatsapp/whatsappService');
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
@@ -47,6 +49,7 @@ function serializeUser(row, interests = []) {
     email: row.email,
     isEmailVerified: Boolean(row.is_email_verified),
     phoneNumber: row.phone_number,
+    isPhoneVerified: Boolean(row.is_phone_verified),
     authProvider: row.auth_provider,
     role: row.role,
     firstName: row.first_name,
@@ -86,7 +89,8 @@ function signAccessToken(user) {
     {
       sub: user.id,
       role: user.role,
-      email: user.email,
+      email: user.email || null,
+      phoneNumber: user.phone_number || null,
     },
     env.JWT_ACCESS_SECRET,
     { expiresIn: env.JWT_ACCESS_EXPIRES_IN }
@@ -395,9 +399,143 @@ async function logoutSession(userId, rawRefreshToken, fcmToken = null) {
   return { success: true };
 }
 
+async function requestWhatsAppOtp(phoneInput) {
+  const { digits, e164 } = normalizeWhatsAppPhone(phoneInput);
+  const phoneHash = sha256Hex(digits);
+  const now = new Date();
+  const otp = String(crypto.randomInt(100000, 1000000));
+  const otpHmac = computeOtpHmac(digits, otp);
+  const resendAvailableAt = new Date(now.getTime() + RESEND_COOLDOWN_MS);
+  const expiresAt = new Date(now.getTime() + OTP_TTL_MS);
+
+  await withTransaction(async (conn) => {
+    const [existing] = await conn.execute(
+      'SELECT resend_available_at FROM phone_otp_sessions WHERE phone_hash = ? FOR UPDATE',
+      [phoneHash]
+    );
+    if (existing.length > 0) {
+      const nextAllowed = new Date(existing[0].resend_available_at).getTime();
+      if (nextAllowed > Date.now()) {
+        const waitSec = Math.ceil((nextAllowed - Date.now()) / 1000);
+        throw new AppError(429, 'OTP_COOLDOWN', `Please wait ${waitSec}s before requesting another OTP`, {
+          retryAfterSeconds: waitSec,
+        });
+      }
+    }
+
+    await conn.execute(
+      `INSERT INTO phone_otp_sessions (phone_hash, phone_number, otp_hmac, attempts, resend_available_at, expires_at)
+       VALUES (?, ?, ?, 0, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         phone_number = VALUES(phone_number),
+         otp_hmac = VALUES(otp_hmac),
+         attempts = 0,
+         resend_available_at = VALUES(resend_available_at),
+         expires_at = VALUES(expires_at)`,
+      [phoneHash, e164, otpHmac, resendAvailableAt, expiresAt]
+    );
+  });
+
+  const message =
+    `*TOLII Verification Code*\n\n` +
+    `Your login OTP is: *${otp}*\n` +
+    `Valid for 5 minutes. Do not share this code with anyone.`;
+
+  try {
+    const delivery = await sendWhatsAppText(digits, message);
+    return {
+      success: true,
+      message: 'Verification code sent to WhatsApp',
+      phoneNumber: e164,
+      provider: delivery.provider,
+      resendAfterSeconds: 60,
+      expiresInSeconds: 300,
+    };
+  } catch (err) {
+    // Clear cooldown if delivery failed so user can retry once connected
+    await getPool().execute('DELETE FROM phone_otp_sessions WHERE phone_hash = ?', [phoneHash]);
+    throw err;
+  }
+}
+
+async function verifyWhatsAppOtp(phoneInput, otpInput, meta = {}) {
+  const { digits, e164 } = normalizeWhatsAppPhone(phoneInput);
+  const phoneHash = sha256Hex(digits);
+  const otp = String(otpInput || '').trim();
+
+  return withTransaction(async (conn) => {
+    const [sessions] = await conn.execute(
+      'SELECT * FROM phone_otp_sessions WHERE phone_hash = ? FOR UPDATE',
+      [phoneHash]
+    );
+    if (sessions.length === 0) {
+      throw new AppError(400, 'OTP_NOT_FOUND', 'No active WhatsApp OTP session found. Please request a new code.');
+    }
+
+    const session = sessions[0];
+    if (new Date(session.expires_at).getTime() <= Date.now()) {
+      await conn.execute('DELETE FROM phone_otp_sessions WHERE phone_hash = ?', [phoneHash]);
+      await conn.commit();
+      throw new AppError(400, 'OTP_EXPIRED', 'Verification code has expired. Please request a new one.');
+    }
+
+    if (session.attempts >= MAX_OTP_ATTEMPTS) {
+      throw new AppError(429, 'OTP_MAX_ATTEMPTS', 'Too many failed attempts. Please request a new code.');
+    }
+
+    const expectedHmac = computeOtpHmac(digits, otp);
+    if (!timingSafeHexMatch(expectedHmac, session.otp_hmac)) {
+      await conn.execute('UPDATE phone_otp_sessions SET attempts = attempts + 1 WHERE phone_hash = ?', [phoneHash]);
+      await conn.commit();
+      const remaining = Math.max(0, MAX_OTP_ATTEMPTS - (session.attempts + 1));
+      throw new AppError(400, 'OTP_INVALID', 'Invalid verification code', { attemptsRemaining: remaining });
+    }
+
+    await conn.execute('DELETE FROM phone_otp_sessions WHERE phone_hash = ?', [phoneHash]);
+
+    const [existingUsers] = await conn.execute(
+      'SELECT * FROM users WHERE phone_number = ? FOR UPDATE',
+      [e164]
+    );
+    let userRow;
+    let isNewUser = false;
+
+    if (existingUsers.length === 0) {
+      isNewUser = true;
+      const userId = uuidv4();
+      await conn.execute(
+        `INSERT INTO users (id, email, phone_number, is_phone_verified, auth_provider, is_profile_complete)
+         VALUES (?, NULL, ?, 1, 'whatsapp_otp', 0)`,
+        [userId, e164]
+      );
+      const [created] = await conn.execute('SELECT * FROM users WHERE id = ?', [userId]);
+      userRow = created[0];
+    } else {
+      userRow = existingUsers[0];
+      if (!userRow.is_active) {
+        throw new AppError(403, 'ACCOUNT_DISABLED', 'This account has been deactivated');
+      }
+      await conn.execute('UPDATE users SET is_phone_verified = 1 WHERE id = ?', [userRow.id]);
+      userRow.is_phone_verified = 1;
+    }
+
+    const tokens = await createSessionTokens(conn, userRow, meta);
+    const interests = await getUserInterests(conn, userRow.id);
+
+    return {
+      success: true,
+      ...tokens,
+      isNewUser,
+      user: serializeUser(userRow, interests),
+    };
+  });
+}
+
 module.exports = {
   requestEmailOtp,
   verifyEmailOtp,
+  requestWhatsAppOtp,
+  verifyWhatsAppOtp,
   loginWithGoogle,
   loginStaticDemo,
   refreshSession,

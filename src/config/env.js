@@ -89,6 +89,12 @@ const envSchema = z.object({
   COUNT_PENDING_IN_OVERLAP: boolFromEnv(true),
   TRAVEL_BUFFER_MINUTES: z.coerce.number().int().min(0).default(0),
   CORS_ORIGINS: z.string().default('*'),
+
+  // WhatsApp Baileys OTP
+  WHATSAPP_ENABLED: boolFromEnv(false),
+  WHATSAPP_SENDER_NUMBER: z.string().default('919157218487'),
+  WHATSAPP_SESSION_DIR: z.string().default('./whatsapp_session'),
+  WHATSAPP_ADMIN_KEY: z.string().optional().default(''),
 });
 
 const parsed = envSchema.safeParse(process.env);

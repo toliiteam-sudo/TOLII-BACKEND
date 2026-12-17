@@ -93,6 +93,7 @@ async function resetDatabase() {
       'banners',
       'user_interests',
       'sports_categories',
+      'phone_otp_sessions',
       'otp_sessions',
       'user_sessions',
       'users',

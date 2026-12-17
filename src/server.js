@@ -6,6 +6,7 @@ const { runSeeds } = require('./db/seeds/seed');
 const { createApp } = require('./app');
 const { initSocketServer } = require('./sockets');
 const { startCleanupScheduler } = require('./jobs/cleanup');
+const { initWhatsApp } = require('./modules/whatsapp/whatsappService');
 
 const app = createApp();
 const httpServer = http.createServer(app);
@@ -24,6 +25,12 @@ async function initDatabaseInBackground() {
       console.log('Initial seed data applied automatically.');
     }
     console.log('MySQL connected and schema verified.');
+
+    if (env.WHATSAPP_ENABLED) {
+      initWhatsApp().catch((err) => {
+        console.error('WhatsApp init warning:', err.message);
+      });
+    }
   } catch (err) {
     console.error('Database initialization warning:', err.message);
   }

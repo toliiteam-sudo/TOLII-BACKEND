@@ -42,6 +42,39 @@ router.post(
 );
 
 router.post(
+  '/whatsapp/request-otp',
+  otpLimiter,
+  validate({
+    body: z.object({
+      phone: z.string().min(10).max(20),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const result = await authService.requestWhatsAppOtp(req.body.phone);
+    res.json(result);
+  })
+);
+
+router.post(
+  '/whatsapp/verify-otp',
+  authLimiter,
+  validate({
+    body: z.object({
+      phone: z.string().min(10).max(20),
+      otp: z.string().regex(/^\d{6}$/, 'OTP must be a 6-digit code'),
+      deviceInfo: z.string().max(255).optional(),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const result = await authService.verifyWhatsAppOtp(req.body.phone, req.body.otp, {
+      deviceInfo: req.body.deviceInfo || req.headers['user-agent'],
+      ipAddress: req.ip,
+    });
+    res.json(result);
+  })
+);
+
+router.post(
   '/google',
   authLimiter,
   validate({
