@@ -6,7 +6,7 @@ const { runSeeds } = require('./db/seeds/seed');
 const { createApp } = require('./app');
 const { initSocketServer } = require('./sockets');
 const { startCleanupScheduler } = require('./jobs/cleanup');
-const { initWhatsApp } = require('./modules/whatsapp/whatsappService');
+const { initWhatsApp, shutdownWhatsApp } = require('./modules/whatsapp/whatsappService');
 
 const app = createApp();
 const httpServer = http.createServer(app);
@@ -44,6 +44,7 @@ httpServer.listen(env.PORT, () => {
 const shutdown = async (signal) => {
   console.log(`Received ${signal}, shutting down gracefully...`);
   clearInterval(cleanupTimer);
+  await shutdownWhatsApp();
   httpServer.close(async () => {
     await closePool();
     process.exit(0);

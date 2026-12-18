@@ -93,6 +93,7 @@ async function resetDatabase() {
       'banners',
       'user_interests',
       'sports_categories',
+      'whatsapp_auth_state',
       'phone_otp_sessions',
       'otp_sessions',
       'user_sessions',

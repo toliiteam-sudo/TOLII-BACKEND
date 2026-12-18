@@ -123,6 +123,24 @@ describe('07. Real-Time Chat (Socket.IO), Ticks, Polls & Media Uploads', () => {
     assert.equal(okUpload.status, 200);
     assert.ok(okUpload.body.url.includes('/chat-image/'));
 
+    // Flutter MultipartFile fallback (application/octet-stream + .jpg extension) + save to profile
+    const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    const okProfileUpload = await request(srv.baseUrl)
+      .post('/api/media/upload')
+      .set('Authorization', `Bearer ${host.token}`)
+      .field('purpose', 'profile_photo')
+      .attach('file', jpgBytes, { filename: 'avatar.jpg', contentType: 'application/octet-stream' });
+    assert.equal(okProfileUpload.status, 200);
+    assert.equal(okProfileUpload.body.mimeType, 'image/jpeg');
+    assert.ok(okProfileUpload.body.url.includes('/profile-photo/'));
+
+    const savePhotoRes = await request(srv.baseUrl)
+      .patch('/api/users/me')
+      .set('Authorization', `Bearer ${host.token}`)
+      .send({ photoUrl: okProfileUpload.body.url });
+    assert.equal(savePhotoRes.status, 200);
+    assert.equal(savePhotoRes.body.user.photoUrl, okProfileUpload.body.url);
+
     const badUpload = await request(srv.baseUrl)
       .post('/api/media/upload')
       .set('Authorization', `Bearer ${host.token}`)

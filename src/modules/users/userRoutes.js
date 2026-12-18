@@ -71,7 +71,9 @@ router.patch(
       firstName: z.string().trim().min(1).max(80).optional(),
       lastName: z.string().trim().max(80).optional(),
       username: z.string().trim().min(3).max(40).optional(),
-      photoUrl: z.string().url().max(512).nullable().optional(),
+      photoUrl: z
+        .preprocess((v) => (v === '' ? null : v), z.string().url().max(512).nullable())
+        .optional(),
       phoneNumber: z.string().trim().max(24).nullable().optional(),
       gender: z.enum(['Male', 'Female', 'Other', 'Prefer not to say']).nullable().optional(),
       selectedState: z.string().trim().max(80).nullable().optional(),

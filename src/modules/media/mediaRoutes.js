@@ -14,11 +14,38 @@ const router = express.Router();
 
 const ALLOWED_IMAGE_MIMES = new Map([
   ['image/jpeg', '.jpg'],
+  ['image/jpg', '.jpg'],
   ['image/png', '.png'],
   ['image/webp', '.webp'],
+  ['image/heic', '.heic'],
+  ['image/heif', '.heif'],
+]);
+
+const EXT_TO_MIME = new Map([
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.png', 'image/png'],
+  ['.webp', 'image/webp'],
+  ['.heic', 'image/heic'],
+  ['.heif', 'image/heif'],
+  ['.mp4', 'video/mp4'],
 ]);
 
 const ALLOWED_VIDEO_MIMES = new Map([['video/mp4', '.mp4']]);
+
+function resolveEffectiveMime(file) {
+  const rawMime = String(file.mimetype || '').toLowerCase().trim();
+  if (ALLOWED_IMAGE_MIMES.has(rawMime) || ALLOWED_VIDEO_MIMES.has(rawMime)) {
+    return rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+  }
+  if (rawMime === 'application/octet-stream' || !rawMime) {
+    const ext = path.extname(String(file.originalname || '')).toLowerCase();
+    if (EXT_TO_MIME.has(ext)) {
+      return EXT_TO_MIME.get(ext);
+    }
+  }
+  return rawMime;
+}
 
 const ALLOWED_PURPOSES = new Set([
   'profile_photo',
@@ -37,7 +64,9 @@ const upload = multer({
     fileSize: MAX_VIDEO_BYTES,
   },
   fileFilter: (_req, file, cb) => {
-    if (ALLOWED_IMAGE_MIMES.has(file.mimetype) || ALLOWED_VIDEO_MIMES.has(file.mimetype)) {
+    const effective = resolveEffectiveMime(file);
+    if (ALLOWED_IMAGE_MIMES.has(effective) || ALLOWED_VIDEO_MIMES.has(effective)) {
+      file.effectiveMimeType = effective;
       cb(null, true);
     } else {
       cb(new AppError(400, 'INVALID_MIME_TYPE', `Unsupported file type: ${file.mimetype}`));
@@ -67,8 +96,9 @@ router.post(
       throw new AppError(400, 'MISSING_FILE', 'No file uploaded (expected multipart field "file")');
     }
 
-    const isImage = ALLOWED_IMAGE_MIMES.has(file.mimetype);
-    const isVideo = ALLOWED_VIDEO_MIMES.has(file.mimetype);
+    const mimeType = file.effectiveMimeType || resolveEffectiveMime(file);
+    const isImage = ALLOWED_IMAGE_MIMES.has(mimeType);
+    const isVideo = ALLOWED_VIDEO_MIMES.has(mimeType);
     if (!isImage && !isVideo) {
       throw new AppError(400, 'INVALID_MIME_TYPE', `Unsupported MIME type: ${file.mimetype}`);
     }
@@ -87,7 +117,7 @@ router.post(
       ? 'chat_video'
       : 'chat_image';
 
-    const ext = ALLOWED_IMAGE_MIMES.get(file.mimetype) || ALLOWED_VIDEO_MIMES.get(file.mimetype);
+    const ext = ALLOWED_IMAGE_MIMES.get(mimeType) || ALLOWED_VIDEO_MIMES.get(mimeType);
     const mediaId = uuidv4();
     const folder = purpose.replace('_', '-');
     const storageKey = `${folder}/${mediaId}${ext}`;
@@ -119,14 +149,14 @@ router.post(
     await getPool().execute(
       `INSERT INTO media_assets (id, uploader_id, purpose, storage_provider, storage_key, public_url, mime_type, size_bytes)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [mediaId, req.user.id, purpose, driver, storageKey, publicUrl, file.mimetype, file.size]
+      [mediaId, req.user.id, purpose, driver, storageKey, publicUrl, mimeType, file.size]
     );
 
     res.status(200).json({
       success: true,
       mediaId,
       url: publicUrl,
-      mimeType: file.mimetype,
+      mimeType,
       sizeBytes: file.size,
       purpose,
     });

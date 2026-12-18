@@ -5,7 +5,12 @@ const { setupTestDatabase, teardownTests } = require('./helpers/testSetup');
 const { createApp } = require('../src/app');
 const { env } = require('../src/config/env');
 const { getPool } = require('../src/config/db');
-const { setMockWhatsAppSender } = require('../src/modules/whatsapp/whatsappService');
+const {
+  setMockWhatsAppSender,
+  sendWhatsAppText,
+  _setTestState,
+} = require('../src/modules/whatsapp/whatsappService');
+const { useMySQLAuthState, clearMySQLAuthState } = require('../src/modules/whatsapp/mysqlAuthState');
 
 describe('10. WhatsApp Baileys OTP Login & Admin Gateway', () => {
   let app;
@@ -100,5 +105,68 @@ describe('10. WhatsApp Baileys OTP Login & Admin Gateway', () => {
       .set('Authorization', `Bearer ${verify.body.accessToken}`);
     assert.equal(me.status, 200);
     assert.equal(me.body.user.phoneNumber, '+917984551150');
+  });
+
+  it('persists Baileys creds & keys in MySQL across restarts and waits cleanly during reconnect', async () => {
+    const baileys = await import('@whiskeysockets/baileys');
+    const sid = 'test_session_919157218487';
+    await clearMySQLAuthState(sid);
+
+    const first = await useMySQLAuthState(sid, {
+      BufferJSON: baileys.BufferJSON,
+      initAuthCreds: baileys.initAuthCreds,
+      proto: baileys.proto,
+    });
+    first.state.creds.registrationId = 98765;
+    await first.saveCreds();
+    await first.state.keys.set({
+      'pre-key': { '1': { keyPair: { public: Buffer.from('abc'), private: Buffer.from('xyz') } } },
+    });
+
+    // Simulate process restart by loading fresh auth state from MySQL
+    const second = await useMySQLAuthState(sid, {
+      BufferJSON: baileys.BufferJSON,
+      initAuthCreds: baileys.initAuthCreds,
+      proto: baileys.proto,
+    });
+    assert.equal(second.state.creds.registrationId, 98765);
+    const loadedKeys = await second.state.keys.get('pre-key', ['1']);
+    assert.ok(loadedKeys['1']);
+    assert.equal(Buffer.from(loadedKeys['1'].keyPair.public).toString('utf8'), 'abc');
+
+    // Test waitUntilConnected & status error codes without mockSender
+    setMockWhatsAppSender(null);
+    const origEnabled = env.WHATSAPP_ENABLED;
+    env.WHATSAPP_ENABLED = true;
+
+    try {
+      // qr_ready immediately rejects with WHATSAPP_NOT_CONNECTED
+      _setTestState({ status: 'qr_ready', sock: null });
+      await assert.rejects(
+        () => sendWhatsAppText('7984551150', 'hello'),
+        (err) => err.code === 'WHATSAPP_NOT_CONNECTED' && err.statusCode === 503
+      );
+
+      // reconnecting waits until connected and delivers
+      _setTestState({ status: 'reconnecting', sock: null, initPromise: Promise.resolve(null) });
+      const sentTexts = [];
+      const fakeSock = {
+        onWhatsApp: async () => [{ exists: true }],
+        sendMessage: async (_jid, payload) => {
+          sentTexts.push(payload.text);
+          return { key: { id: 'wa_msg_1' } };
+        },
+      };
+      setTimeout(() => {
+        _setTestState({ status: 'connected', sock: fakeSock });
+      }, 150);
+
+      const res = await sendWhatsAppText('7984551150', 'Delayed OTP 123456');
+      assert.equal(res.provider, 'baileys');
+      assert.equal(sentTexts[0], 'Delayed OTP 123456');
+    } finally {
+      env.WHATSAPP_ENABLED = origEnabled;
+      _setTestState({ status: 'disabled', sock: null, initPromise: null });
+    }
   });
 });
