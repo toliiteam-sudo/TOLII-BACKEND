@@ -12,6 +12,15 @@ const { sendWhatsAppText } = require('../whatsapp/whatsappService');
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
+const SHORT_ID_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyz';
+
+function generateShortUserId() {
+  let suffix = '';
+  for (let i = 0; i < 8; i += 1) {
+    suffix += SHORT_ID_ALPHABET[crypto.randomInt(0, SHORT_ID_ALPHABET.length)];
+  }
+  return `u_${suffix}`;
+}
 
 function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
@@ -200,7 +209,7 @@ async function verifyEmailOtp(emailInput, otpInput, meta = {}) {
 
     if (existingUsers.length === 0) {
       isNewUser = true;
-      const userId = uuidv4();
+      const userId = generateShortUserId();
       await conn.execute(
         `INSERT INTO users (id, email, is_email_verified, auth_provider, is_profile_complete)
          VALUES (?, ?, 1, 'email_otp', 0)`,
@@ -258,7 +267,7 @@ async function loginWithGoogle(idToken, meta = {}) {
 
     if (existing.length === 0) {
       isNewUser = true;
-      const userId = uuidv4();
+      const userId = generateShortUserId();
       await conn.execute(
         `INSERT INTO users (
            id, firebase_uid, email, is_email_verified, auth_provider,
@@ -324,7 +333,7 @@ async function loginStaticDemo(emailInput, meta = {}) {
 
     if (existing.length === 0) {
       isNewUser = true;
-      const userId = uuidv4();
+      const userId = generateShortUserId();
       await conn.execute(
         `INSERT INTO users (
            id, email, is_email_verified, auth_provider, first_name, last_name,
@@ -502,7 +511,7 @@ async function verifyWhatsAppOtp(phoneInput, otpInput, meta = {}) {
 
     if (existingUsers.length === 0) {
       isNewUser = true;
-      const userId = uuidv4();
+      const userId = generateShortUserId();
       await conn.execute(
         `INSERT INTO users (id, email, phone_number, is_phone_verified, auth_provider, is_profile_complete)
          VALUES (?, NULL, ?, 1, 'whatsapp_otp', 0)`,

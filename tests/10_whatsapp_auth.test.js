@@ -87,6 +87,7 @@ describe('10. WhatsApp Baileys OTP Login & Admin Gateway', () => {
       .send({ phone, otp: lastOtp });
     assert.equal(verify.status, 200);
     assert.equal(verify.body.isNewUser, true);
+    assert.match(verify.body.user.id, /^u_[23456789abcdefghjkmnpqrstuvwxyz]{8}$/);
     assert.equal(verify.body.user.phoneNumber, '+917984551150');
     assert.equal(verify.body.user.isPhoneVerified, true);
     assert.equal(verify.body.user.email, null);
