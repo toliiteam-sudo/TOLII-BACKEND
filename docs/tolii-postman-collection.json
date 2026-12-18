@@ -1,0 +1,243 @@
+{
+  "info": {
+    "name": "TOLII Backend API",
+    "description": "Complete REST API collection for TOLII mobile app and admin panel.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://api.tolii.in" },
+    { "key": "accessToken", "value": "" },
+    { "key": "refreshToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health & Catalog",
+      "item": [
+        { "name": "Health Check", "request": { "method": "GET", "url": "{{baseUrl}}/" } },
+        { "name": "App Config", "request": { "method": "GET", "url": "{{baseUrl}}/api/config" } },
+        { "name": "Sports Catalog", "request": { "method": "GET", "url": "{{baseUrl}}/api/catalog/sports" } },
+        { "name": "Banners Catalog", "request": { "method": "GET", "url": "{{baseUrl}}/api/catalog/banners" } }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "WhatsApp Request OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"phone\": \"7984551150\"\n}" },
+            "url": "{{baseUrl}}/api/auth/whatsapp/request-otp"
+          }
+        },
+        {
+          "name": "WhatsApp Verify OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"phone\": \"7984551150\",\n  \"otp\": \"123456\"\n}" },
+            "url": "{{baseUrl}}/api/auth/whatsapp/verify-otp"
+          }
+        },
+        {
+          "name": "Google Sign-In",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"idToken\": \"<FIREBASE_ID_TOKEN>\"\n}" },
+            "url": "{{baseUrl}}/api/auth/google"
+          }
+        },
+        {
+          "name": "Email Request OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"user@example.com\"\n}" },
+            "url": "{{baseUrl}}/api/auth/request-otp"
+          }
+        },
+        {
+          "name": "Email Verify OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"user@example.com\",\n  \"otp\": \"123456\"\n}" },
+            "url": "{{baseUrl}}/api/auth/verify-otp"
+          }
+        },
+        {
+          "name": "Refresh Token",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}" },
+            "url": "{{baseUrl}}/api/auth/refresh"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}" },
+            "url": "{{baseUrl}}/api/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Users & Profile",
+      "item": [
+        {
+          "name": "Get My Profile",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/users/me"
+          }
+        },
+        {
+          "name": "Update Profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Aarav\",\n  \"lastName\": \"Patel\",\n  \"username\": \"aarav_07\",\n  \"selectedCity\": \"Bhavnagar\",\n  \"interests\": [\"boxCricket\", \"pickleball\"],\n  \"isProfileComplete\": true\n}"
+            },
+            "url": "{{baseUrl}}/api/users/me"
+          }
+        },
+        {
+          "name": "Check Username Availability",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/users/username-available?username=aarav_07"
+          }
+        },
+        {
+          "name": "Activity Summary",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/users/me/activity-summary"
+          }
+        },
+        {
+          "name": "Delete Account",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/users/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Venues, Coupons & Bookings",
+      "item": [
+        { "name": "List Venues", "request": { "method": "GET", "url": "{{baseUrl}}/api/venues?city=Bhavnagar" } },
+        { "name": "Court Availability", "request": { "method": "GET", "url": "{{baseUrl}}/api/bookings/availability?venueId=venue_sidsar_arena&courtId=court_sidsar_cricket_1&date=2026-12-25" } },
+        {
+          "name": "Validate Coupon",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"code\": \"TOLII150\",\n  \"venueId\": \"venue_sidsar_arena\",\n  \"sportName\": \"Box Cricket\",\n  \"amountPaise\": 80000\n}" },
+            "url": "{{baseUrl}}/api/coupons/validate"
+          }
+        },
+        {
+          "name": "Prepare Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"venueId\": \"venue_sidsar_arena\",\n  \"courtId\": \"court_sidsar_cricket_1\",\n  \"date\": \"2026-12-25\",\n  \"startTime\": \"06:00 PM\",\n  \"durationMinutes\": 60,\n  \"couponCode\": \"TOLII150\"\n}" },
+            "url": "{{baseUrl}}/api/bookings/prepare-payment"
+          }
+        },
+        {
+          "name": "Verify Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"bookingId\": \"bk_xxx\",\n  \"razorpayOrderId\": \"order_xxx\",\n  \"razorpayPaymentId\": \"pay_xxx\",\n  \"razorpaySignature\": \"sig_xxx\"\n}" },
+            "url": "{{baseUrl}}/api/payments/verify"
+          }
+        },
+        {
+          "name": "My Bookings",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/bookings/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Activities, Communities, Chat & Media",
+      "item": [
+        { "name": "Explore Activities", "request": { "method": "GET", "url": "{{baseUrl}}/api/activities" } },
+        {
+          "name": "My Activities",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/activities/mine"
+          }
+        },
+        { "name": "Communities", "request": { "method": "GET", "url": "{{baseUrl}}/api/communities" } },
+        {
+          "name": "Chat Rooms",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/chat/rooms"
+          }
+        },
+        {
+          "name": "Upload Media",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "purpose", "value": "profile_photo", "type": "text" },
+                { "key": "file", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/media/upload"
+          }
+        },
+        {
+          "name": "Notifications",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/notifications"
+          }
+        }
+      ]
+    }
+  ]
+}
