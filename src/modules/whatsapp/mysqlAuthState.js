@@ -73,36 +73,22 @@ async function hasSavedAuthState(sessionId, legacyDir = null) {
 async function useMySQLAuthState(sessionId, { BufferJSON, initAuthCreds, proto, legacySessionDir = null }) {
   const pool = getPool();
 
-  const readData = async (dataKey) => {
+  // Preload all auth rows for this session in ONE query so handshake keys.get() is 0ms
+  const cache = new Map();
+  const loadAllIntoCache = async () => {
+    cache.clear();
     const [rows] = await pool.execute(
-      'SELECT data_value FROM whatsapp_auth_state WHERE session_id = ? AND data_key = ? LIMIT 1',
-      [sessionId, dataKey]
+      'SELECT data_key, data_value FROM whatsapp_auth_state WHERE session_id = ?',
+      [sessionId]
     );
-    if (rows.length === 0) return null;
-    return JSON.parse(rows[0].data_value, BufferJSON.reviver);
+    for (const row of rows) {
+      cache.set(row.data_key, JSON.parse(row.data_value, BufferJSON.reviver));
+    }
   };
 
-  const writeData = async (dataKey, value, conn = null) => {
-    const executor = conn || pool;
-    const serialized = JSON.stringify(value, BufferJSON.replacer);
-    await executor.execute(
-      `INSERT INTO whatsapp_auth_state (session_id, data_key, data_value)
-       VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE data_value = VALUES(data_value), updated_at = CURRENT_TIMESTAMP(3)`,
-      [sessionId, dataKey, serialized]
-    );
-  };
+  await loadAllIntoCache();
 
-  const removeData = async (dataKey, conn = null) => {
-    const executor = conn || pool;
-    await executor.execute(
-      'DELETE FROM whatsapp_auth_state WHERE session_id = ? AND data_key = ?',
-      [sessionId, dataKey]
-    );
-  };
-
-  let creds = await readData('creds');
-  if (!creds && legacySessionDir) {
+  if (!cache.has('creds') && legacySessionDir) {
     try {
       const migrated = await withTransaction(async (conn) => {
         const [existing] = await conn.execute(
@@ -120,7 +106,7 @@ async function useMySQLAuthState(sessionId, { BufferJSON, initAuthCreds, proto, 
         });
       });
       if (migrated) {
-        creds = await readData('creds');
+        await loadAllIntoCache();
         console.log(`Migrated legacy disk WhatsApp session (${sessionId}) into MySQL.`);
       }
     } catch (err) {
@@ -128,6 +114,28 @@ async function useMySQLAuthState(sessionId, { BufferJSON, initAuthCreds, proto, 
     }
   }
 
+  const writeData = async (dataKey, value, conn = null) => {
+    const executor = conn || pool;
+    const serialized = JSON.stringify(value, BufferJSON.replacer);
+    cache.set(dataKey, value);
+    await executor.execute(
+      `INSERT INTO whatsapp_auth_state (session_id, data_key, data_value)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE data_value = VALUES(data_value), updated_at = CURRENT_TIMESTAMP(3)`,
+      [sessionId, dataKey, serialized]
+    );
+  };
+
+  const removeData = async (dataKey, conn = null) => {
+    const executor = conn || pool;
+    cache.delete(dataKey);
+    await executor.execute(
+      'DELETE FROM whatsapp_auth_state WHERE session_id = ? AND data_key = ?',
+      [sessionId, dataKey]
+    );
+  };
+
+  let creds = cache.get('creds');
   if (!creds) {
     creds = initAuthCreds();
     await writeData('creds', creds);
@@ -140,17 +148,9 @@ async function useMySQLAuthState(sessionId, { BufferJSON, initAuthCreds, proto, 
         get: async (type, ids) => {
           const data = {};
           if (!ids || ids.length === 0) return data;
-          const keys = ids.map((id) => encodeKey(type, id));
-          const placeholders = keys.map(() => '?').join(',');
-          const [rows] = await pool.execute(
-            `SELECT data_key, data_value FROM whatsapp_auth_state
-             WHERE session_id = ? AND data_key IN (${placeholders})`,
-            [sessionId, ...keys]
-          );
-          const prefixLen = `${type}::`.length;
-          for (const row of rows) {
-            const id = row.data_key.slice(prefixLen);
-            let value = JSON.parse(row.data_value, BufferJSON.reviver);
+          for (const id of ids) {
+            const key = encodeKey(type, id);
+            let value = cache.get(key);
             if (type === 'app-state-sync-key' && value && proto?.Message?.AppStateSyncKeyData) {
               value = proto.Message.AppStateSyncKeyData.fromObject(value);
             }
@@ -177,21 +177,20 @@ async function useMySQLAuthState(sessionId, { BufferJSON, initAuthCreds, proto, 
           });
         },
         clear: async () => {
+          for (const k of Array.from(cache.keys())) {
+            if (k !== 'creds') cache.delete(k);
+          }
           await pool.execute(
             'DELETE FROM whatsapp_auth_state WHERE session_id = ? AND data_key <> ?',
             [sessionId, 'creds']
           );
         },
         list: async function* (type) {
-          const likePrefix = `${type}::%`;
-          const [rows] = await pool.execute(
-            'SELECT data_key, data_value FROM whatsapp_auth_state WHERE session_id = ? AND data_key LIKE ?',
-            [sessionId, likePrefix]
-          );
-          const prefixLen = `${type}::`.length;
-          for (const row of rows) {
-            const id = row.data_key.slice(prefixLen);
-            let value = JSON.parse(row.data_value, BufferJSON.reviver);
+          const prefix = `${type}::`;
+          for (const [k, rawVal] of cache.entries()) {
+            if (!k.startsWith(prefix)) continue;
+            const id = k.slice(prefix.length);
+            let value = rawVal;
             if (type === 'app-state-sync-key' && value && proto?.Message?.AppStateSyncKeyData) {
               value = proto.Message.AppStateSyncKeyData.fromObject(value);
             }
@@ -201,14 +200,11 @@ async function useMySQLAuthState(sessionId, { BufferJSON, initAuthCreds, proto, 
           }
         },
         listIds: async function* (type) {
-          const likePrefix = `${type}::%`;
-          const [rows] = await pool.execute(
-            'SELECT data_key FROM whatsapp_auth_state WHERE session_id = ? AND data_key LIKE ?',
-            [sessionId, likePrefix]
-          );
-          const prefixLen = `${type}::`.length;
-          for (const row of rows) {
-            yield row.data_key.slice(prefixLen);
+          const prefix = `${type}::`;
+          for (const k of cache.keys()) {
+            if (k.startsWith(prefix)) {
+              yield k.slice(prefix.length);
+            }
           }
         },
       },

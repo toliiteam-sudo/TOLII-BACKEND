@@ -1,3 +1,4 @@
+
 const fs = require('fs');
 const path = require('path');
 const mysql = require('mysql2/promise');
@@ -21,18 +22,25 @@ let lastDisconnectCode = null;
 let lastDisconnectReason = null;
 let lastDisconnectAt = null;
 let lastConnectedAt = null;
+let cachedWaVersion = null;
 let initPromise = null;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
 let mockSender = null;
 let lockConn = null;
+let lifecycleGen = 0;
+const recentEvents = [];
 const connectionWaiters = new Set();
+
+function recordEvent(event, detail = null) {
+  recentEvents.unshift({ at: new Date().toISOString(), event, detail });
+  if (recentEvents.length > 10) recentEvents.length = 10;
+}
 
 function setMockWhatsAppSender(fn) {
   mockSender = fn;
 }
 
-// Test helper to inspect or simulate connection transitions cleanly
 function _setTestState(patch = {}) {
   if (patch.status !== undefined) status = patch.status;
   if (patch.sock !== undefined) sock = patch.sock;
@@ -64,6 +72,7 @@ function getStatus() {
     lastDisconnectReason,
     lastDisconnectAt,
     lastError,
+    recentEvents,
   };
 }
 
@@ -91,6 +100,23 @@ async function loadBaileys() {
   };
 }
 
+async function getFastBaileysVersion(fetchLatestBaileysVersion) {
+  if (cachedWaVersion) return cachedWaVersion;
+  try {
+    const latest = await Promise.race([
+      fetchLatestBaileysVersion(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('version_timeout')), 1200)),
+    ]);
+    if (latest && latest.version) {
+      cachedWaVersion = latest.version;
+      return cachedWaVersion;
+    }
+  } catch (_) {
+    // Use Baileys built-in default version immediately without blocking startup
+  }
+  return undefined;
+}
+
 async function acquireWorkerLock() {
   if (lockConn) {
     try {
@@ -111,12 +137,12 @@ async function acquireWorkerLock() {
     user: env.DB_USER,
     password: env.DB_PASSWORD,
     database: env.DB_NAME,
+    connectTimeout: 3000,
     enableKeepAlive: true,
   });
 
   try {
-    // Wait up to 5s for any dying worker during rolling restart to release the lock
-    const [rows] = await conn.query('SELECT GET_LOCK(?, 5) AS acquired', [lockName]);
+    const [rows] = await conn.query('SELECT GET_LOCK(?, 2) AS acquired', [lockName]);
     if (Number(rows[0]?.acquired || 0) === 1) {
       lockConn = conn;
       return true;
@@ -166,7 +192,7 @@ function scheduleReconnect(delayOverrideMs = null) {
   const delayMs =
     delayOverrideMs !== null
       ? delayOverrideMs
-      : Math.min(30000, 2000 * Math.pow(2, Math.min(reconnectAttempt, 4)));
+      : Math.min(30000, 1500 * Math.pow(2, Math.min(reconnectAttempt, 4)));
   reconnectAttempt += 1;
   status = 'reconnecting';
   reconnectTimer = setTimeout(() => {
@@ -189,19 +215,26 @@ async function initWhatsApp() {
   }
   if (initPromise) return initPromise;
 
+  const initGen = lifecycleGen;
   initPromise = (async () => {
     try {
       if (status !== 'reconnecting') {
         status = 'initializing';
       }
       lastError = null;
+      recordEvent('init_start', status);
 
       const gotLock = await acquireWorkerLock();
+      if (initGen !== lifecycleGen) {
+        await releaseWorkerLock();
+        return null;
+      }
       if (!gotLock) {
         status = 'reconnecting';
         lastError = 'Waiting for active WhatsApp worker lock';
+        recordEvent('lock_busy');
         initPromise = null;
-        scheduleReconnect(5000);
+        scheduleReconnect(2000);
         return null;
       }
 
@@ -214,19 +247,19 @@ async function initWhatsApp() {
         proto,
       } = await loadBaileys();
 
-      const { state, saveCreds } = await useMySQLAuthState(getSessionId(), {
-        BufferJSON,
-        initAuthCreds,
-        proto,
-        legacySessionDir: getSessionDir(),
-      });
+      const [{ state, saveCreds }, version] = await Promise.all([
+        useMySQLAuthState(getSessionId(), {
+          BufferJSON,
+          initAuthCreds,
+          proto,
+          legacySessionDir: getSessionDir(),
+        }),
+        getFastBaileysVersion(fetchLatestBaileysVersion),
+      ]);
 
-      let version;
-      try {
-        const latest = await fetchLatestBaileysVersion();
-        version = latest.version;
-      } catch (_) {
-        version = undefined;
+      if (initGen !== lifecycleGen) {
+        await releaseWorkerLock();
+        return null;
       }
 
       teardownOldSocket();
@@ -259,6 +292,7 @@ async function initWhatsApp() {
         if (qr) {
           currentQrDataUrl = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
           status = 'qr_ready';
+          recordEvent('qr_ready');
           notifyWaiters();
         }
 
@@ -266,12 +300,11 @@ async function initWhatsApp() {
           status = 'connected';
           currentQrDataUrl = null;
           lastError = null;
-          lastDisconnectCode = null;
-          lastDisconnectReason = null;
           lastConnectedAt = new Date().toISOString();
           reconnectAttempt = 0;
           const rawId = newSock?.user?.id || '';
           connectedPhone = rawId ? rawId.split(':')[0].split('@')[0] : env.WHATSAPP_SENDER_NUMBER;
+          recordEvent('open', connectedPhone);
           console.log(`WhatsApp Baileys connected as +${connectedPhone}`);
           notifyWaiters();
         }
@@ -284,6 +317,7 @@ async function initWhatsApp() {
           lastDisconnectReason = errMessage;
           lastDisconnectAt = new Date().toISOString();
           lastError = errMessage;
+          recordEvent('close', `${statusCode}: ${errMessage}`);
 
           const isLoggedOut = statusCode === DisconnectReason.loggedOut;
           const isRestartRequired =
@@ -303,11 +337,10 @@ async function initWhatsApp() {
             } catch (_) {}
             scheduleReconnect(1000);
           } else if (isRestartRequired) {
-            // 515 Restart Required: reconnect immediately instead of exponential backoff
             status = 'reconnecting';
             teardownOldSocket();
             initPromise = null;
-            scheduleReconnect(250);
+            scheduleReconnect(100);
           } else if (isConflictReplaced) {
             status = 'reconnecting';
             teardownOldSocket();
@@ -326,6 +359,7 @@ async function initWhatsApp() {
       return newSock;
     } catch (err) {
       lastError = err.message;
+      recordEvent('init_error', err.message);
       status = 'reconnecting';
       initPromise = null;
       scheduleReconnect();
@@ -336,7 +370,7 @@ async function initWhatsApp() {
   return initPromise;
 }
 
-async function waitUntilConnected(timeoutMs = 10000) {
+async function waitUntilConnected(timeoutMs = 25000) {
   if (status === 'connected' && sock) return true;
   if (status === 'qr_ready' || status === 'logged_out' || status === 'disabled') return false;
 
@@ -391,19 +425,7 @@ async function requestPairingCode(phoneInput = env.WHATSAPP_SENDER_NUMBER) {
   return { code, phone: digits };
 }
 
-async function sendWhatsAppText(phoneInput, text) {
-  const { digits, jid } = normalizeWhatsAppPhone(phoneInput);
-
-  if (mockSender) {
-    await mockSender(digits, text);
-    return { provider: 'mock', recipient: digits, messageId: `mock_${Date.now()}` };
-  }
-
-  if (status === 'disabled' && env.NODE_ENV !== 'production' && !env.WHATSAPP_ENABLED) {
-    console.info(`[DEV WHATSAPP] To +${digits}: ${text}`);
-    return { provider: 'console_dev', recipient: digits, messageId: `dev_${Date.now()}` };
-  }
-
+async function ensureReadySocket(timeoutMs = 25000) {
   if (status === 'qr_ready' || status === 'logged_out') {
     throw new AppError(
       503,
@@ -413,7 +435,6 @@ async function sendWhatsAppText(phoneInput, text) {
   }
 
   if (status !== 'connected' || !sock) {
-    // Check if idle with saved creds or currently initializing/reconnecting
     const hasCreds = await hasSavedAuthState(getSessionId(), getSessionDir()).catch(() => false);
     if (!hasCreds && status !== 'initializing' && status !== 'reconnecting') {
       throw new AppError(
@@ -423,7 +444,7 @@ async function sendWhatsAppText(phoneInput, text) {
       );
     }
 
-    const ready = await waitUntilConnected(10000);
+    const ready = await waitUntilConnected(timeoutMs);
     if (!ready) {
       if (status === 'qr_ready' || status === 'logged_out') {
         throw new AppError(
@@ -439,31 +460,70 @@ async function sendWhatsAppText(phoneInput, text) {
       );
     }
   }
+  return sock;
+}
 
-  if (typeof sock.onWhatsApp === 'function') {
-    try {
-      const [check] = await sock.onWhatsApp(jid);
-      if (check && check.exists === false) {
-        throw new AppError(
-          400,
-          'WHATSAPP_NOT_REGISTERED',
-          'This phone number is not registered on WhatsApp'
-        );
-      }
-    } catch (err) {
-      if (err instanceof AppError) throw err;
-    }
+async function sendWhatsAppText(phoneInput, text) {
+  const { digits, jid } = normalizeWhatsAppPhone(phoneInput);
+
+  if (mockSender) {
+    await mockSender(digits, text);
+    return { provider: 'mock', recipient: digits, messageId: `mock_${Date.now()}` };
   }
 
-  const res = await sock.sendMessage(jid, { text });
-  return {
-    provider: 'baileys',
-    recipient: digits,
-    messageId: res?.key?.id || null,
-  };
+  if (status === 'disabled' && env.NODE_ENV !== 'production' && !env.WHATSAPP_ENABLED) {
+    console.info(`[DEV WHATSAPP] To +${digits}: ${text}`);
+    return { provider: 'console_dev', recipient: digits, messageId: `dev_${Date.now()}` };
+  }
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const activeSock = await ensureReadySocket(25000);
+
+    if (typeof activeSock.onWhatsApp === 'function') {
+      try {
+        const [check] = await activeSock.onWhatsApp(jid);
+        if (check && check.exists === false) {
+          throw new AppError(
+            400,
+            'WHATSAPP_NOT_REGISTERED',
+            'This phone number is not registered on WhatsApp'
+          );
+        }
+      } catch (err) {
+        if (err instanceof AppError) throw err;
+      }
+    }
+
+    try {
+      const res = await activeSock.sendMessage(jid, { text });
+      return {
+        provider: 'baileys',
+        recipient: digits,
+        messageId: res?.key?.id || null,
+      };
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      const isLastAttempt = attempt === 1;
+      lastError = err.message;
+      recordEvent('send_retry', err.message);
+      if (isLastAttempt) {
+        throw new AppError(
+          503,
+          'WHATSAPP_RECONNECTING',
+          'WhatsApp connection interrupted, please retry in a few seconds'
+        );
+      }
+      // Socket dropped mid-send: trigger reconnect and retry once cleanly
+      status = 'reconnecting';
+      teardownOldSocket();
+      initPromise = null;
+      scheduleReconnect(100);
+    }
+  }
 }
 
 async function logoutWhatsApp() {
+  lifecycleGen += 1;
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
@@ -492,6 +552,7 @@ async function logoutWhatsApp() {
 }
 
 async function shutdownWhatsApp() {
+  lifecycleGen += 1;
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;

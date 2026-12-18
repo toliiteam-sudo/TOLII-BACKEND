@@ -16,6 +16,14 @@ const cleanupTimer = startCleanupScheduler();
 async function initDatabaseInBackground() {
   try {
     await runMigrations(env.DB_NAME);
+
+    // Start WhatsApp immediately once migrations exist (do not wait for seed check)
+    if (env.WHATSAPP_ENABLED) {
+      initWhatsApp().catch((err) => {
+        console.error('WhatsApp init warning:', err.message);
+      });
+    }
+
     const pool = getPool();
     await pool.query('SELECT 1');
 
@@ -25,12 +33,6 @@ async function initDatabaseInBackground() {
       console.log('Initial seed data applied automatically.');
     }
     console.log('MySQL connected and schema verified.');
-
-    if (env.WHATSAPP_ENABLED) {
-      initWhatsApp().catch((err) => {
-        console.error('WhatsApp init warning:', err.message);
-      });
-    }
   } catch (err) {
     console.error('Database initialization warning:', err.message);
   }

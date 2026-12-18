@@ -8,6 +8,7 @@ const { getPool } = require('../src/config/db');
 const {
   setMockWhatsAppSender,
   sendWhatsAppText,
+  shutdownWhatsApp,
   _setTestState,
 } = require('../src/modules/whatsapp/whatsappService');
 const { useMySQLAuthState, clearMySQLAuthState } = require('../src/modules/whatsapp/mysqlAuthState');
@@ -164,8 +165,27 @@ describe('10. WhatsApp Baileys OTP Login & Admin Gateway', () => {
       const res = await sendWhatsAppText('7984551150', 'Delayed OTP 123456');
       assert.equal(res.provider, 'baileys');
       assert.equal(sentTexts[0], 'Delayed OTP 123456');
+
+      // Transient socket drop mid-send -> retries automatically and succeeds on first call
+      let sendCallCount = 0;
+      const flakySock = {
+        onWhatsApp: async () => [{ exists: true }],
+        sendMessage: async () => {
+          sendCallCount += 1;
+          setTimeout(() => {
+            _setTestState({ status: 'connected', sock: fakeSock });
+          }, 150);
+          throw new Error('Connection Closed');
+        },
+      };
+      _setTestState({ status: 'connected', sock: flakySock, initPromise: Promise.resolve(null) });
+      const retryRes = await sendWhatsAppText('7984551150', 'Recovered OTP 654321');
+      assert.equal(sendCallCount, 1);
+      assert.equal(retryRes.provider, 'baileys');
+      assert.equal(sentTexts[1], 'Recovered OTP 654321');
     } finally {
       env.WHATSAPP_ENABLED = origEnabled;
+      await shutdownWhatsApp();
       _setTestState({ status: 'disabled', sock: null, initPromise: null });
     }
   });
