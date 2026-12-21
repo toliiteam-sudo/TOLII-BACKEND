@@ -70,7 +70,7 @@ router.patch(
     body: z.object({
       firstName: z.string().trim().min(1).max(80).optional(),
       lastName: z.string().trim().max(80).optional(),
-      username: z.string().trim().min(3).max(40).optional(),
+      username: z.string().trim().min(3).max(20).optional(),
       photoUrl: z
         .preprocess((v) => (v === '' ? null : v), z.string().url().max(512).nullable())
         .optional(),
@@ -161,10 +161,14 @@ router.patch(
       if (Array.isArray(body.interests)) {
         await conn.execute('DELETE FROM user_interests WHERE user_id = ?', [req.user.id]);
         if (body.interests.length > 0) {
-          const placeholders = body.interests.map(() => '?').join(',');
+          const lowered = body.interests.map((v) => String(v).trim().toLowerCase());
+          const placeholders = lowered.map(() => '?').join(',');
           const [matchedSports] = await conn.execute(
-            `SELECT id FROM sports_categories WHERE id IN (${placeholders}) OR slug IN (${placeholders})`,
-            [...body.interests, ...body.interests]
+            `SELECT id FROM sports_categories
+             WHERE LOWER(id) IN (${placeholders})
+                OR LOWER(slug) IN (${placeholders})
+                OR LOWER(name) IN (${placeholders})`,
+            [...lowered, ...lowered, ...lowered]
           );
           for (const s of matchedSports) {
             await conn.execute(

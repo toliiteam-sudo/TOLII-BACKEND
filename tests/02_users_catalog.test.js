@@ -62,7 +62,7 @@ describe('02. Users, Profiles & Dynamic Catalog', () => {
         firstName: 'Virat',
         lastName: 'Kohli',
         username: 'virat_18',
-        interests: ['boxCricket', 'pickleball'],
+        interests: ['Box Cricket', 'pickleball'],
         isProfileComplete: true,
       });
     assert.equal(okUpdate.status, 200);

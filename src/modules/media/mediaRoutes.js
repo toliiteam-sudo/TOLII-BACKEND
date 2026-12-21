@@ -132,7 +132,7 @@ router.post(
           Bucket: env.S3_BUCKET,
           Key: storageKey,
           Body: file.buffer,
-          ContentType: file.mimetype,
+          ContentType: mimeType,
         })
       );
       const base = env.CDN_BASE_URL.replace(/\/+$/, '');
