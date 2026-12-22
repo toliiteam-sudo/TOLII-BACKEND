@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const { env } = require('../../config/env');
 const { getPool, withTransaction } = require('../../config/db');
@@ -5,6 +6,21 @@ const { AppError } = require('../../middleware/errorHandler');
 const { emitToRoom, emitToUser } = require('../../sockets/emitter');
 const { insertSystemMessageTx } = require('../chat/chatSystemHelper');
 const { sendNotification, deleteNotificationByEventKey } = require('../notifications/notificationService');
+
+const SHORT_ID_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyz';
+
+function generateShortActivityId() {
+  let suffix = '';
+  for (let i = 0; i < 8; i += 1) {
+    suffix += SHORT_ID_ALPHABET[crypto.randomInt(0, SHORT_ID_ALPHABET.length)];
+  }
+  return `g_${suffix}`;
+}
+
+function getShareUrl(activityId) {
+  const origin = (env.PUBLIC_SHARE_ORIGIN || env.PUBLIC_WEB_ORIGIN).replace(/\/+$/, '');
+  return `${origin}/g/${encodeURIComponent(activityId)}`;
+}
 
 function formatDisplayName(userRow) {
   const full = `${userRow.first_name || ''} ${userRow.last_name || ''}`.trim();
@@ -14,6 +30,7 @@ function formatDisplayName(userRow) {
 function serializeActivity(row, extras = {}) {
   return {
     id: row.id,
+    shareUrl: getShareUrl(row.id),
     hostId: row.host_id,
     title: row.title,
     subtitle: row.subtitle,
@@ -342,7 +359,7 @@ async function createActivity(hostId, input) {
       }
     }
 
-    const activityId = uuidv4();
+    const activityId = generateShortActivityId();
     await conn.execute(
       `INSERT INTO activities (
          id, host_id, title, subtitle, sport_category, skill_level,

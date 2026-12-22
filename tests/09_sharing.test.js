@@ -84,10 +84,18 @@ describe('09. Deep Links, Universal Links & Public Sharing', () => {
     );
     assert.equal(metrics[0].link_opened_count, 1);
 
-    // Public HTML deep link fallback uses PUBLIC_WEB_ORIGIN (no hardcoded Render)
+    // Activity uses short g_xxxxxxxx ID and shareUrl pointing to PUBLIC_SHARE_ORIGIN
+    assert.match(actId, /^g_[23456789abcdefghjkmnpqrstuvwxyz]{8}$/);
+    assert.equal(pubAct.body.activity.shareUrl, `https://tolii.in/g/${actId}`);
+
+    // Short /g/:id and legacy /activity/:id both render OpenGraph HTML with PUBLIC_SHARE_ORIGIN
+    const shortHtmlRes = await request(app).get(`/g/${actId}`);
+    assert.equal(shortHtmlRes.status, 200);
+    assert.ok(shortHtmlRes.text.includes(`https://tolii.in/g/${actId}`));
+    assert.equal(shortHtmlRes.text.includes('tolli-app.onrender.com'), false);
+
     const htmlRes = await request(app).get(`/activity/${actId}`);
     assert.equal(htmlRes.status, 200);
-    assert.ok(htmlRes.text.includes('api.tolii-test.example.com'));
-    assert.equal(htmlRes.text.includes('tolli-app.onrender.com'), false);
+    assert.ok(htmlRes.text.includes(`https://tolii.in/g/${actId}`));
   });
 });

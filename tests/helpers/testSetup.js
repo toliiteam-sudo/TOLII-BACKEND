@@ -6,6 +6,7 @@ process.env.RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || 'rzp_test_123456';
 process.env.RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || 'test_rzp_secret_12345';
 process.env.RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || 'test_webhook_secret_12345';
 process.env.PUBLIC_WEB_ORIGIN = process.env.PUBLIC_WEB_ORIGIN || 'https://api.tolii-test.example.com';
+process.env.PUBLIC_SHARE_ORIGIN = process.env.PUBLIC_SHARE_ORIGIN || 'https://tolii.in';
 process.env.MEDIA_STORAGE_DRIVER = 'local_disk';
 process.env.UPLOAD_DIR = './tests/.tmp-uploads';
 process.env.CDN_BASE_URL = 'https://api.tolii-test.example.com/uploads';

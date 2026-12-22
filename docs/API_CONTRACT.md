@@ -128,7 +128,8 @@ src/
 - `GET /.well-known/apple-app-site-association`
 - `GET /api/activities/:activityId/public`
 - `POST /api/activities/:activityId/share-events` `{ eventType, visitorId? }`
-- `GET /activity/:activityId`
+- `GET /g/:activityId` (primary branded short share page, e.g. `https://tolii.in/g/g_7k9m2x4p`; `activity.shareUrl` returned in activity responses)
+- `GET /activity/:activityId` (backward-compatible alias)
 
 ### Admin & WhatsApp Gateway
 - `GET /api/whatsapp/status`, `GET /api/whatsapp/qr`, `POST /api/whatsapp/pairing-code`, `POST /api/whatsapp/test-send`, `POST /api/whatsapp/logout` (Admin JWT or `WHATSAPP_ADMIN_KEY`)
