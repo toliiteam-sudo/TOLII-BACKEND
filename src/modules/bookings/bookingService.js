@@ -16,6 +16,7 @@ const {
 } = require('../../utils/time');
 const { evaluateCouponByCode } = require('../coupons/couponService');
 const { sendNotification } = require('../notifications/notificationService');
+const { reconcileCafeWebhookTx } = require('../cafes/cafeService');
 
 const HOLD_DURATION_MS = 10 * 60 * 1000;
 
@@ -683,6 +684,15 @@ async function processRazorpayWebhook({ rawBody, signature, headers, body }) {
       [orderId]
     );
     if (rows.length === 0) {
+      const cafeRes = await reconcileCafeWebhookTx(conn, {
+        orderId,
+        paymentId,
+        eventType,
+        eventId,
+      });
+      if (cafeRes) {
+        return cafeRes;
+      }
       return { duplicate: false, ignored: true };
     }
 

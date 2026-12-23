@@ -53,9 +53,10 @@ const ALLOWED_PURPOSES = new Set([
   'chat_video',
   'venue_image',
   'banner_image',
+  'cafe_image',
 ]);
 
-const ADMIN_ONLY_PURPOSES = new Set(['venue_image', 'banner_image']);
+const ADMIN_ONLY_PURPOSES = new Set(['venue_image', 'banner_image', 'cafe_image']);
 
 function hasValidMagicBytes(buffer, mimeType) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 12) return false;
@@ -149,7 +150,7 @@ router.post(
       : 'chat_image';
 
     if (ADMIN_ONLY_PURPOSES.has(purpose) && req.user.role !== 'admin') {
-      throw new AppError(403, 'FORBIDDEN', 'Admin privileges required for venue or banner uploads');
+      throw new AppError(403, 'FORBIDDEN', 'Admin privileges required for venue, banner, or cafe uploads');
     }
 
     const ext = ALLOWED_IMAGE_MIMES.get(mimeType) || ALLOWED_VIDEO_MIMES.get(mimeType);
