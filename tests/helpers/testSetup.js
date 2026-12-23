@@ -82,6 +82,12 @@ async function resetDatabase() {
       'activity_participants',
       'activities',
       'processed_webhooks',
+      'cafe_reviews',
+      'cafe_coupons',
+      'cafe_offers',
+      'cafe_menu_items',
+      'cafe_staff',
+      'cafes',
       'coupon_redemptions',
       'bookings',
       'coupons',
@@ -152,6 +158,9 @@ async function startTestServer() {
     baseUrl,
     close: async () => {
       io.close();
+      if (typeof server.closeAllConnections === 'function') {
+        server.closeAllConnections();
+      }
       await new Promise((resolve) => server.close(resolve));
     },
   };

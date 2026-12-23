@@ -11,6 +11,7 @@ const {
 
 describe('07. Real-Time Chat (Socket.IO), Ticks, Polls & Media Uploads', () => {
   let srv;
+  const activeSockets = [];
 
   before(async () => {
     await setupTestDatabase();
@@ -18,6 +19,11 @@ describe('07. Real-Time Chat (Socket.IO), Ticks, Polls & Media Uploads', () => {
   });
 
   after(async () => {
+    for (const sock of activeSockets) {
+      try {
+        sock.disconnect();
+      } catch (_) {}
+    }
     if (srv) await srv.close();
     await teardownTests();
   });
@@ -49,6 +55,7 @@ describe('07. Real-Time Chat (Socket.IO), Ticks, Polls & Media Uploads', () => {
     // Connect Socket.IO clients
     const sHost = ioClient(srv.baseUrl, { auth: { token: host.token }, transports: ['websocket'] });
     const sMember = ioClient(srv.baseUrl, { auth: { token: member.token }, transports: ['websocket'] });
+    activeSockets.push(sHost, sMember);
 
     await Promise.all([
       new Promise((res) => sHost.on('connect', res)),
@@ -114,7 +121,10 @@ describe('07. Real-Time Chat (Socket.IO), Ticks, Polls & Media Uploads', () => {
     assert.equal(vote2.body.poll.options[1].voteCount, 1);
 
     // Media upload: valid PNG (200) & invalid MIME (400)
-    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    ]);
     const okUpload = await request(srv.baseUrl)
       .post('/api/media/upload')
       .set('Authorization', `Bearer ${host.token}`)
@@ -124,7 +134,10 @@ describe('07. Real-Time Chat (Socket.IO), Ticks, Polls & Media Uploads', () => {
     assert.ok(okUpload.body.url.includes('/chat-image/'));
 
     // Flutter MultipartFile fallback (application/octet-stream + .jpg extension) + save to profile
-    const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    const jpgBytes = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46,
+      0x49, 0x46, 0x00, 0x01,
+    ]);
     const okProfileUpload = await request(srv.baseUrl)
       .post('/api/media/upload')
       .set('Authorization', `Bearer ${host.token}`)
