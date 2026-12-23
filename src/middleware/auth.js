@@ -29,7 +29,7 @@ async function verifyJwt(req, _res, next) {
 
     let decoded;
     try {
-      decoded = jwt.verify(token, env.JWT_ACCESS_SECRET);
+      decoded = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: ['HS256'] });
     } catch (err) {
       const code = err.name === 'TokenExpiredError' ? 'TOKEN_EXPIRED' : 'INVALID_TOKEN';
       return next(new AppError(401, code, 'Invalid or expired access token'));

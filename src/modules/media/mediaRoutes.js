@@ -55,6 +55,33 @@ const ALLOWED_PURPOSES = new Set([
   'banner_image',
 ]);
 
+const ADMIN_ONLY_PURPOSES = new Set(['venue_image', 'banner_image']);
+
+function hasValidMagicBytes(buffer, mimeType) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return false;
+  if (mimeType === 'image/jpeg') {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (mimeType === 'image/png') {
+    return (
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47
+    );
+  }
+  if (mimeType === 'image/webp') {
+    return (
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (mimeType === 'video/mp4' || mimeType === 'image/heic' || mimeType === 'image/heif') {
+    return buffer.subarray(4, 8).toString('ascii') === 'ftyp';
+  }
+  return false;
+}
+
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10MB
 const MAX_VIDEO_BYTES = 25 * 1024 * 1024; // 25MB
 
@@ -110,12 +137,20 @@ router.post(
       throw new AppError(400, 'FILE_TOO_LARGE', 'Videos cannot exceed 25MB');
     }
 
+    if (!hasValidMagicBytes(file.buffer, mimeType)) {
+      throw new AppError(400, 'INVALID_FILE_CONTENT', 'Uploaded file content does not match its declared type');
+    }
+
     const requestedPurpose = String(req.body?.purpose || (isVideo ? 'chat_video' : 'chat_image')).trim();
     const purpose = ALLOWED_PURPOSES.has(requestedPurpose)
       ? requestedPurpose
       : isVideo
       ? 'chat_video'
       : 'chat_image';
+
+    if (ADMIN_ONLY_PURPOSES.has(purpose) && req.user.role !== 'admin') {
+      throw new AppError(403, 'FORBIDDEN', 'Admin privileges required for venue or banner uploads');
+    }
 
     const ext = ALLOWED_IMAGE_MIMES.get(mimeType) || ALLOWED_VIDEO_MIMES.get(mimeType);
     const mediaId = uuidv4();

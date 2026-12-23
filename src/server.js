@@ -43,17 +43,42 @@ httpServer.listen(env.PORT, () => {
   initDatabaseInBackground();
 });
 
+let isShuttingDown = false;
 const shutdown = async (signal) => {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
   console.log(`Received ${signal}, shutting down gracefully...`);
   clearInterval(cleanupTimer);
-  await shutdownWhatsApp();
+  const forceExitTimer = setTimeout(() => {
+    console.error('Forced shutdown after 10s timeout.');
+    process.exit(1);
+  }, 10000);
+  if (typeof forceExitTimer.unref === 'function') forceExitTimer.unref();
+
+  try {
+    await shutdownWhatsApp();
+  } catch (err) {
+    console.error('WhatsApp shutdown warning:', err.message);
+  }
   httpServer.close(async () => {
-    await closePool();
+    try {
+      await closePool();
+    } catch (err) {
+      console.error('DB pool close warning:', err.message);
+    }
+    clearTimeout(forceExitTimer);
     process.exit(0);
   });
 };
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection:', reason instanceof Error ? reason.message : reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err.message);
+  shutdown('uncaughtException');
+});
 
 module.exports = { app, httpServer };

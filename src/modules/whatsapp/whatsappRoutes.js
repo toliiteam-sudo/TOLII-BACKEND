@@ -3,11 +3,21 @@ const express = require('express');
 const { z } = require('zod');
 const { env } = require('../../config/env');
 const { optionalJwt } = require('../../middleware/auth');
+const { authLimiter } = require('../../middleware/rateLimiter');
 const { validate } = require('../../middleware/validate');
 const { AppError, asyncHandler } = require('../../middleware/errorHandler');
 const whatsappService = require('./whatsappService');
 
 const router = express.Router();
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 function timingSafeEquals(a, b) {
   if (!a || !b) return false;
@@ -18,6 +28,7 @@ function timingSafeEquals(a, b) {
 }
 
 const requireWhatsAppAdmin = [
+  authLimiter,
   optionalJwt,
   (req, _res, next) => {
     if (req.user && req.user.role === 'admin') {
@@ -55,7 +66,15 @@ router.get(
 
     const st = whatsappService.getStatus();
     const qrDataUrl = whatsappService.getQrDataUrl();
-    const keyParam = req.query.key ? `?key=${encodeURIComponent(String(req.query.key))}` : '';
+    const keyParam = req.query.key
+      ? `?key=${encodeURIComponent(String(req.query.key)).replace(/'/g, '%27')}`
+      : '';
+
+    const safeConnectedPhone = escapeHtml(st.connectedPhone || st.senderNumber);
+    const safeSenderNumber = escapeHtml(st.senderNumber);
+    const safeStatus = escapeHtml(st.status);
+    const safeLastError = st.lastError ? escapeHtml(st.lastError) : '';
+    const safeQrDataUrl = qrDataUrl && qrDataUrl.startsWith('data:image/') ? escapeHtml(qrDataUrl) : '';
 
     let bodyHtml;
     if (!st.enabled) {
@@ -63,14 +82,14 @@ router.get(
     } else if (st.isConnected) {
       bodyHtml = `
         <div style="color:#15803d;font-weight:700;font-size:18px;margin-bottom:8px;">Connected & Ready!</div>
-        <p>Linked Number: <strong>+${st.connectedPhone || st.senderNumber}</strong></p>
+        <p>Linked Number: <strong>+${safeConnectedPhone}</strong></p>
         <p>WhatsApp OTPs will now be sent automatically from this number.</p>
       `;
-    } else if (qrDataUrl) {
+    } else if (safeQrDataUrl) {
       bodyHtml = `
-        <h2>Link WhatsApp (+${st.senderNumber})</h2>
-        <p>Open WhatsApp on <strong>${st.senderNumber}</strong> → <strong>Linked Devices</strong> → <strong>Link a Device</strong> → Scan below:</p>
-        <img src="${qrDataUrl}" alt="WhatsApp QR Code" style="width:280px;height:280px;border:1px solid #cbd5e1;border-radius:12px;margin:12px 0;" />
+        <h2>Link WhatsApp (+${safeSenderNumber})</h2>
+        <p>Open WhatsApp on <strong>${safeSenderNumber}</strong> → <strong>Linked Devices</strong> → <strong>Link a Device</strong> → Scan below:</p>
+        <img src="${safeQrDataUrl}" alt="WhatsApp QR Code" style="width:280px;height:280px;border:1px solid #cbd5e1;border-radius:12px;margin:12px 0;" />
         <p style="font-size:12px;color:#64748b;">Auto-refreshing every 5 seconds...</p>
         <div style="margin-top:14px;padding-top:14px;border-top:1px solid #e2e8f0;">
           <button onclick="getCode()" style="background:#063E9E;color:#fff;border:none;padding:10px 16px;border-radius:8px;font-weight:600;cursor:pointer;">Or Get 8-Digit Pairing Code</button>
@@ -91,7 +110,7 @@ router.get(
     } else {
       bodyHtml = `
         <h2>Initializing WhatsApp...</h2>
-        <p>Status: <strong>${st.status}</strong>${st.lastError ? ` (${st.lastError})` : ''}</p>
+        <p>Status: <strong>${safeStatus}</strong>${safeLastError ? ` (${safeLastError})` : ''}</p>
         <p style="font-size:12px;color:#64748b;">Auto-refreshing every 3 seconds...</p>
         <script>setTimeout(() => location.reload(), 3000);</script>
       `;

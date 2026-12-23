@@ -1,0 +1,133 @@
+name: TOLII Backend CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: tolii-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-verify:
+    name: Syntax, Audit & Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_DATABASE: tolii_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    env:
+      NODE_ENV: test
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: tolii_test
+      DB_TEST_NAME: tolii_test
+      DB_USER: root
+      DB_PASSWORD: ''
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax check all source files
+        run: find src -name "*.js" -print0 | xargs -0 -n1 node --check
+
+      - name: Security audit report (production dependencies)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Run integration test suite against MySQL 8.0
+        run: npm test
+
+  deploy-hostinger:
+    name: Deploy & Verify (api.tolii.in)
+    needs: test-and-verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check Hostinger SSH deploy secrets
+        id: check_secrets
+        env:
+          SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          SSH_USER: ${{ secrets.HOSTINGER_SSH_USER }}
+          SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          APP_DIR: ${{ secrets.HOSTINGER_BACKEND_DIR }}
+        run: |
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ] || [ -z "$APP_DIR" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Hostinger SSH secrets (HOSTINGER_SSH_HOST, HOSTINGER_SSH_USER, HOSTINGER_SSH_KEY, HOSTINGER_BACKEND_DIR) are not configured yet. Configure them in GitHub Secrets or link the repo directly in Hostinger Node.js App Git Deploy."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy backend via SSH
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          APP_DIR: ${{ secrets.HOSTINGER_BACKEND_DIR }}
+        with:
+          host: ${{ secrets.HOSTINGER_SSH_HOST }}
+          username: ${{ secrets.HOSTINGER_SSH_USER }}
+          key: ${{ secrets.HOSTINGER_SSH_KEY }}
+          port: ${{ secrets.HOSTINGER_SSH_PORT || 65002 }}
+          envs: APP_DIR
+          script: |
+            set -euo pipefail
+            cd "$APP_DIR"
+            git fetch origin main
+            PREV_COMMIT=$(git rev-parse HEAD)
+            git checkout main
+            git pull --ff-only origin main
+            npm ci --omit=dev
+            npm run migrate
+            if command -v pm2 >/dev/null 2>&1; then
+              pm2 reload all --update-env || pm2 restart all
+            elif [ -d tmp ]; then
+              touch tmp/restart.txt
+            fi
+            APP_PORT=$(grep -E '^PORT=' .env 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d ' "\r' || true)
+            sleep 5
+            if ! curl -sf "http://127.0.0.1:${APP_PORT:-3000}/health" >/dev/null; then
+              echo "Health check failed! Rolling back to $PREV_COMMIT"
+              git reset --hard "$PREV_COMMIT"
+              npm ci --omit=dev
+              if command -v pm2 >/dev/null 2>&1; then
+                pm2 reload all --update-env || pm2 restart all
+              elif [ -d tmp ]; then
+                touch tmp/restart.txt
+              fi
+              exit 1
+            fi
+
+      - name: Post-deploy live health & CORS verification
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" https://api.tolii.in/health)
+          test "$STATUS" -eq 200
+          ALLOW_ORIGIN=$(curl -sSI -X OPTIONS https://api.tolii.in/api/catalog/sports \
+            -H "Origin: https://admin.tolii.in" \
+            -H "Access-Control-Request-Method: GET" | grep -i "^access-control-allow-origin:" | tr -d '\r')
+          echo "$ALLOW_ORIGIN" | grep -iq "https://admin.tolii.in"
+          echo "api.tolii.in health & CORS checks passed."

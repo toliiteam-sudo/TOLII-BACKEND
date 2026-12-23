@@ -25,6 +25,14 @@ function errorHandler(err, req, res, _next) {
     });
   }
 
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      success: false,
+      code: 'INVALID_JSON',
+      message: 'Malformed JSON request body',
+    });
+  }
+
   if (err && err.code === 'LIMIT_FILE_SIZE') {
     return res.status(400).json({
       success: false,
@@ -41,7 +49,21 @@ function errorHandler(err, req, res, _next) {
     });
   }
 
-  console.error('Unhandled error:', err);
+  if (err && err.code === 'ER_NO_REFERENCED_ROW_2') {
+    return res.status(400).json({
+      success: false,
+      code: 'INVALID_REFERENCE',
+      message: 'Referenced resource does not exist',
+    });
+  }
+
+  console.error('Unhandled error:', {
+    method: req.method,
+    path: req.originalUrl,
+    name: err?.name,
+    code: err?.code,
+    message: err?.message,
+  });
   return res.status(500).json({
     success: false,
     code: 'INTERNAL_SERVER_ERROR',

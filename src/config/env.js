@@ -119,6 +119,15 @@ if (env.NODE_ENV === 'production') {
     missing.push('OTP_SECRET');
   }
   if (!process.env.PUBLIC_WEB_ORIGIN) missing.push('PUBLIC_WEB_ORIGIN');
+  if (env.ENABLE_STATIC_DEMO_LOGIN) {
+    missing.push('ENABLE_STATIC_DEMO_LOGIN must be false in production');
+  }
+  if (!env.CORS_ORIGINS || env.CORS_ORIGINS.trim() === '*') {
+    missing.push('CORS_ORIGINS (wildcard * is not allowed in production)');
+  }
+  if (env.WHATSAPP_ADMIN_KEY && env.WHATSAPP_ADMIN_KEY.length < 16) {
+    console.warn('SECURITY WARNING: WHATSAPP_ADMIN_KEY should be at least 16 characters in production.');
+  }
   if (missing.length > 0) {
     throw new Error(`Missing or insecure required production env vars: ${missing.join(', ')}`);
   }

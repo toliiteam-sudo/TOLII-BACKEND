@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const { env } = require('./config/env');
+const { getPool } = require('./config/db');
 const { captureRawBody } = require('./middleware/rawBody');
 const { apiLimiter } = require('./middleware/rateLimiter');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
@@ -71,6 +72,29 @@ function createApp() {
       timestampMs: Date.now(),
     });
   });
+
+  const healthHandler = async (_req, res) => {
+    let dbStatus = 'connected';
+    try {
+      await Promise.race([
+        getPool().query('SELECT 1'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('db_ping_timeout')), 2000)),
+      ]);
+    } catch (_) {
+      dbStatus = 'unavailable';
+    }
+    const ok = dbStatus === 'connected';
+    res.status(ok ? 200 : 503).json({
+      status: ok ? 'ok' : 'degraded',
+      service: 'tolii-api',
+      db: dbStatus,
+      uptimeSeconds: Math.floor(process.uptime()),
+      timestampMs: Date.now(),
+    });
+  };
+
+  app.get('/health', healthHandler);
+  app.get('/api/health', healthHandler);
 
   // Serve local uploads cleanly with nosniff & no directory/dotfile exposure
   if (env.MEDIA_STORAGE_DRIVER === 'local_disk') {

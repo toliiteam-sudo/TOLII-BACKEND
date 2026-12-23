@@ -30,7 +30,7 @@ function initSocketServer(httpServer) {
         return next(new Error('UNAUTHORIZED: Missing JWT'));
       }
 
-      const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET);
+      const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: ['HS256'] });
       const [rows] = await getPool().execute(
         'SELECT id, email, role, first_name, last_name, username, is_active FROM users WHERE id = ? LIMIT 1',
         [decoded.sub]

@@ -102,7 +102,7 @@ function signAccessToken(user) {
       phoneNumber: user.phone_number || null,
     },
     env.JWT_ACCESS_SECRET,
-    { expiresIn: env.JWT_ACCESS_EXPIRES_IN }
+    { algorithm: 'HS256', expiresIn: env.JWT_ACCESS_EXPIRES_IN }
   );
 }
 
@@ -159,7 +159,13 @@ async function requestEmailOtp(emailInput) {
     );
   });
 
-  await sendOtpEmail(email, otp);
+  try {
+    await sendOtpEmail(email, otp);
+  } catch (err) {
+    // Clear cooldown on delivery failure so legitimate users can retry immediately
+    await getPool().execute('DELETE FROM otp_sessions WHERE email_hash = ?', [emailHash]);
+    throw err;
+  }
   return {
     success: true,
     message: 'Verification code sent to email',
