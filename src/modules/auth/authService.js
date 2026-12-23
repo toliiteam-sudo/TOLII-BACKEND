@@ -14,6 +14,114 @@ const RESEND_COOLDOWN_MS = 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
 const SHORT_ID_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyz';
 
+function hashPassword(plainPassword) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(plainPassword), salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPassword(plainPassword, storedHash) {
+  if (!plainPassword || !storedHash || typeof storedHash !== 'string') return false;
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, hashHex] = parts;
+  if (!salt || !hashHex) return false;
+  const derived = crypto.scryptSync(String(plainPassword), salt, 64);
+  const storedBuf = Buffer.from(hashHex, 'hex');
+  if (derived.length !== storedBuf.length) return false;
+  return crypto.timingSafeEqual(derived, storedBuf);
+}
+
+async function ensureBootstrapAdmin() {
+  const email = normalizeEmail(env.ADMIN_LOGIN_EMAIL);
+  const password = String(env.ADMIN_LOGIN_PASSWORD || '');
+  if (!email || !password) {
+    return false;
+  }
+  if (password.length < 8) {
+    console.warn('ADMIN_LOGIN_PASSWORD ignored: must be at least 8 characters.');
+    return false;
+  }
+
+  const passwordHash = hashPassword(password);
+  const pool = getPool();
+  const [existing] = await pool.execute('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
+
+  if (existing.length === 0) {
+    const userId = generateShortUserId();
+    await pool.execute(
+      `INSERT INTO users (
+         id, email, is_email_verified, password_hash, auth_provider, role,
+         first_name, last_name, is_active, is_profile_complete
+       ) VALUES (?, ?, 1, ?, 'password', 'admin', 'Tolii', 'Admin', 1, 1)`,
+      [userId, email, passwordHash]
+    );
+  } else {
+    await pool.execute(
+      `UPDATE users
+       SET role = 'admin',
+           is_active = 1,
+           is_email_verified = 1,
+           password_hash = ?
+       WHERE id = ?`,
+      [passwordHash, existing[0].id]
+    );
+  }
+  console.info(JSON.stringify({ event: 'admin_bootstrap', status: 'ready', email }));
+  return true;
+}
+
+async function loginAdminWithPassword(emailInput, passwordInput, meta = {}) {
+  const email = normalizeEmail(emailInput);
+  const password = String(passwordInput || '');
+  if (!email || !password) {
+    throw new AppError(400, 'INVALID_CREDENTIALS', 'Email and password are required');
+  }
+
+  const pool = getPool();
+  const [rows] = await pool.execute('SELECT * FROM users WHERE email = ? LIMIT 1', [email]);
+  const userRow = rows[0];
+
+  const valid =
+    userRow &&
+    Boolean(userRow.is_active) &&
+    userRow.role === 'admin' &&
+    verifyPassword(password, userRow.password_hash);
+
+  if (!valid) {
+    console.warn(
+      JSON.stringify({
+        event: 'admin_login_failed',
+        at: new Date().toISOString(),
+        email,
+        ip: meta.ipAddress || null,
+      })
+    );
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid admin email or password');
+  }
+
+  const tokens = await withTransaction(async (conn) => {
+    return createSessionTokens(conn, userRow, meta);
+  });
+  const interests = await getUserInterests(pool, userRow.id);
+
+  console.info(
+    JSON.stringify({
+      event: 'admin_login_success',
+      at: new Date().toISOString(),
+      adminId: userRow.id,
+      ip: meta.ipAddress || null,
+    })
+  );
+
+  return {
+    success: true,
+    ...tokens,
+    isNewUser: false,
+    user: serializeUser(userRow, interests),
+  };
+}
+
 function generateShortUserId() {
   let suffix = '';
   for (let i = 0; i < 8; i += 1) {
@@ -547,6 +655,10 @@ async function verifyWhatsAppOtp(phoneInput, otpInput, meta = {}) {
 }
 
 module.exports = {
+  hashPassword,
+  verifyPassword,
+  ensureBootstrapAdmin,
+  loginAdminWithPassword,
   requestEmailOtp,
   verifyEmailOtp,
   requestWhatsAppOtp,

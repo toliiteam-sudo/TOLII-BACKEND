@@ -183,4 +183,43 @@ describe('Health, Admin APIs & Security Hardening', () => {
       .attach('file', validPng, { filename: 'banner.png', contentType: 'image/png' });
     assert.equal(nonAdminBanner.status, 403);
   });
+
+  it('Authenticates admins via salted scrypt password login and rejects non-admins/bad passwords', async () => {
+    const { hashPassword } = require('../src/modules/auth/authService');
+    const { getPool } = require('../src/config/db');
+    const pool = getPool();
+
+    const { user: adminUser } = await createTestUser({
+      email: 'admin_pw@test.tolii.in',
+      role: 'admin',
+    });
+    const { user: normalUser } = await createTestUser({
+      email: 'normal_pw@test.tolii.in',
+      role: 'user',
+    });
+    const pwHash = hashPassword('StrongPass@123');
+    await pool.execute('UPDATE users SET password_hash = ? WHERE id IN (?, ?)', [
+      pwHash,
+      adminUser.id,
+      normalUser.id,
+    ]);
+
+    const ok = await request(serverCtx.baseUrl)
+      .post('/api/auth/admin-login')
+      .send({ email: 'admin_pw@test.tolii.in', password: 'StrongPass@123' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.success, true);
+    assert.ok(ok.body.accessToken);
+    assert.equal(ok.body.user.role, 'admin');
+
+    const badPw = await request(serverCtx.baseUrl)
+      .post('/api/auth/admin-login')
+      .send({ email: 'admin_pw@test.tolii.in', password: 'WrongPassword!' });
+    assert.equal(badPw.status, 401);
+
+    const nonAdmin = await request(serverCtx.baseUrl)
+      .post('/api/auth/admin-login')
+      .send({ email: 'normal_pw@test.tolii.in', password: 'StrongPass@123' });
+    assert.equal(nonAdmin.status, 401);
+  });
 });

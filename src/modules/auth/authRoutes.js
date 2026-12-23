@@ -9,6 +9,25 @@ const authService = require('./authService');
 const router = express.Router();
 
 router.post(
+  '/admin-login',
+  authLimiter,
+  validate({
+    body: z.object({
+      email: z.string().trim().email().max(255),
+      password: z.string().min(6).max(128),
+      deviceInfo: z.string().max(255).optional(),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const result = await authService.loginAdminWithPassword(req.body.email, req.body.password, {
+      deviceInfo: req.body.deviceInfo || req.headers['user-agent'],
+      ipAddress: req.ip,
+    });
+    res.json(result);
+  })
+);
+
+router.post(
   '/request-otp',
   otpLimiter,
   validate({

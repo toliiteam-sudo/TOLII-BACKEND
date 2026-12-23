@@ -648,6 +648,27 @@ router.post(
   })
 );
 
+router.delete(
+  '/venues/:venueId/blocks/:blockId',
+  validate({
+    params: z.object({
+      venueId: z.string().min(1).max(36),
+      blockId: z.string().min(1).max(36),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const [result] = await getPool().execute(
+      'DELETE FROM venue_blocked_intervals WHERE venue_id = ? AND id = ?',
+      [req.params.venueId, req.params.blockId]
+    );
+    if (result.affectedRows === 0) {
+      throw new AppError(404, 'BLOCK_NOT_FOUND', 'Blocked interval not found');
+    }
+    logAdminAction(req, 'delete_block', { venueId: req.params.venueId, blockId: req.params.blockId });
+    res.json({ success: true });
+  })
+);
+
 // Coupons
 router.post(
   '/coupons',

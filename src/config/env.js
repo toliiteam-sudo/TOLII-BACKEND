@@ -52,6 +52,10 @@ const envSchema = z.object({
   ENABLE_STATIC_DEMO_LOGIN: boolFromEnv(false),
   STATIC_LOGIN_EMAIL: z.string().email().default('tolli@gmail.com'),
 
+  // Optional Admin Password Login Bootstrap (never commit real passwords)
+  ADMIN_LOGIN_EMAIL: z.string().optional().default(''),
+  ADMIN_LOGIN_PASSWORD: z.string().optional().default(''),
+
   FIREBASE_SERVICE_ACCOUNT: z.string().optional().default(''),
 
   SMTP_HOST: z.string().default('smtp.gmail.com'),

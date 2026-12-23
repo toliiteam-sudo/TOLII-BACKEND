@@ -7,6 +7,7 @@ const { createApp } = require('./app');
 const { initSocketServer } = require('./sockets');
 const { startCleanupScheduler } = require('./jobs/cleanup');
 const { initWhatsApp, shutdownWhatsApp } = require('./modules/whatsapp/whatsappService');
+const { ensureBootstrapAdmin } = require('./modules/auth/authService');
 
 const app = createApp();
 const httpServer = http.createServer(app);
@@ -32,6 +33,7 @@ async function initDatabaseInBackground() {
       await runSeeds(pool);
       console.log('Initial seed data applied automatically.');
     }
+    await ensureBootstrapAdmin();
     console.log('MySQL connected and schema verified.');
   } catch (err) {
     console.error('Database initialization warning:', err.message);
