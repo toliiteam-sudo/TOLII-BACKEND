@@ -174,9 +174,18 @@ describe('13. Outings Module (Public + Admin + Media) & Chat Reply Support', () 
     const featureRes = await request(srv.baseUrl)
       .post(`/api/admin/outings/${createdId}/feature`)
       .set('Authorization', `Bearer ${admin.token}`)
-      .send({ isFeatured: true });
+      .send({ isFeatured: true, isActive: false });
     assert.equal(featureRes.status, 200);
     assert.equal(featureRes.body.outing.isFeatured, true);
+    assert.equal(featureRes.body.outing.isActive, false);
+
+    // Admin detail route still reads inactive outing + reviews
+    const adminDetailRes = await request(srv.baseUrl)
+      .get(`/api/admin/outings/${createdId}`)
+      .set('Authorization', `Bearer ${admin.token}`);
+    assert.equal(adminDetailRes.status, 200);
+    assert.equal(adminDetailRes.body.outing.id, createdId);
+    assert.ok(Array.isArray(adminDetailRes.body.outing.reviews));
 
     const adminListRes = await request(srv.baseUrl)
       .get('/api/admin/outings?kind=activity')

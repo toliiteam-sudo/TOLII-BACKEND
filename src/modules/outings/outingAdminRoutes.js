@@ -12,6 +12,8 @@ const {
   optionalCoverUrl,
   slugifyOutingName,
   serializeOuting,
+  serializeOutingReview,
+  countUpcomingActivitiesByOuting,
   recomputeOutingRatingTx,
 } = require('./outingService');
 
@@ -103,6 +105,46 @@ router.get(
     );
 
     res.json({ success: true, outings: rows.map((r) => serializeOuting(r)) });
+  })
+);
+
+// GET /api/admin/outings/:outingId — full admin detail (including inactive outings & reviews)
+router.get(
+  '/outings/:outingId',
+  asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const [rows] = await pool.execute('SELECT * FROM outing_places WHERE id = ? LIMIT 1', [
+      req.params.outingId,
+    ]);
+    if (rows.length === 0) {
+      throw new AppError(404, 'OUTING_NOT_FOUND', 'Outing place not found');
+    }
+    const row = rows[0];
+    const [activityCounts, [reviewRows]] = await Promise.all([
+      countUpcomingActivitiesByOuting(pool, [row]),
+      pool.execute(
+        `SELECT r.*, u.first_name AS user_first_name, u.last_name AS user_last_name,
+                u.username AS user_username, u.photo_url AS user_photo_url
+         FROM outing_reviews r
+         LEFT JOIN users u ON u.id = r.user_id
+         WHERE r.outing_id = ?
+         ORDER BY r.created_at DESC
+         LIMIT 100`,
+        [row.id]
+      ),
+    ]);
+
+    const outing = serializeOuting(row, {
+      upcomingActivityCount: activityCounts.get(row.id) || 0,
+    });
+
+    res.json({
+      success: true,
+      outing: {
+        ...outing,
+        reviews: reviewRows.map(serializeOutingReview),
+      },
+    });
   })
 );
 
