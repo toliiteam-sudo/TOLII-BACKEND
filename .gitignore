@@ -9,3 +9,4 @@ logs/
 *.zip
 .DS_Store
 coverage/
+tests/.tmp-uploads/

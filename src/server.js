@@ -2,7 +2,7 @@ const http = require('http');
 const { env } = require('./config/env');
 const { getPool, closePool } = require('./config/db');
 const { runMigrations } = require('./db/migrate');
-const { runSeeds } = require('./db/seeds/seed');
+const { runSeeds, seedOutings } = require('./db/seeds/seed');
 const { createApp } = require('./app');
 const { initSocketServer } = require('./sockets');
 const { startCleanupScheduler } = require('./jobs/cleanup');
@@ -32,6 +32,12 @@ async function initDatabaseInBackground() {
     if (Number(sportCount.cnt || 0) === 0) {
       await runSeeds(pool);
       console.log('Initial seed data applied automatically.');
+    } else {
+      const [[outingCount]] = await pool.query('SELECT COUNT(*) AS cnt FROM outing_places');
+      if (Number(outingCount.cnt || 0) === 0) {
+        await seedOutings(pool);
+        console.log('Initial outing places seed applied automatically.');
+      }
     }
     await ensureBootstrapAdmin();
     console.log('MySQL connected and schema verified.');

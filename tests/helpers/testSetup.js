@@ -82,6 +82,8 @@ async function resetDatabase() {
       'activity_participants',
       'activities',
       'processed_webhooks',
+      'outing_reviews',
+      'outing_places',
       'cafe_reviews',
       'cafe_coupons',
       'cafe_offers',

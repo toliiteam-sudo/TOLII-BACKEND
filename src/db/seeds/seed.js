@@ -235,6 +235,159 @@ const BANNERS_SEED = [
   },
 ];
 
+const OUTINGS_SEED = [
+  {
+    id: 'outing_ghogha_beach',
+    slug: 'ghogha-beach-sunset-point',
+    name: 'Ghogha Beach Sunset Point',
+    category: 'Beaches',
+    kind: 'place',
+    short_description: 'Quiet coastline ideal for golden-hour walks, sea breeze & photography.',
+    description:
+      'Located just a short drive from Bhavnagar city, Ghogha Beach offers wide open horizons, calm evening winds, and stunning golden sunsets — a favourite spot for photography walks and weekend group hangouts.',
+    city: 'Bhavnagar',
+    area: 'Ghogha',
+    address: 'Ghogha Coastline, Bhavnagar District, Gujarat',
+    latitude: 21.6822,
+    longitude: 72.2756,
+    cover_image_url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=900&q=80',
+    gallery_urls: ['https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=900&q=80'],
+    things_to_do: ['Sunset Photography', 'Beach Walk', 'Acoustic Jamming', 'Group Hangouts'],
+    facilities: ['Open Parking', 'Tea Stalls Nearby', 'Scenic Viewpoint'],
+    best_time_to_visit: '5:00 PM - 7:15 PM',
+    rating: 4.7,
+    review_count: 164,
+    is_featured: 1,
+  },
+  {
+    id: 'outing_victoria_park',
+    slug: 'victoria-park-nature-trail',
+    name: 'Victoria Park Nature Trail',
+    category: 'Parks',
+    kind: 'place',
+    short_description: 'Lush urban forest reserve perfect for morning runs, cycling & birdwatching.',
+    description:
+      'One of the oldest green reserves in Gujarat, Victoria Park is packed with shaded walking loops, deer habitats, peaceful ponds, and fresh air every morning.',
+    city: 'Bhavnagar',
+    area: 'Victoria Park Road',
+    address: 'Victoria Park, Kaliyabid, Bhavnagar 364002',
+    latitude: 21.7418,
+    longitude: 72.1445,
+    cover_image_url: 'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=900&q=80',
+    gallery_urls: [],
+    things_to_do: ['Morning Running', 'Nature Photography', 'Birdwatching', 'Cycling Loop'],
+    facilities: ['Walking Track', 'Parking', 'Drinking Water', 'Restrooms'],
+    best_time_to_visit: '6:00 AM - 8:30 AM',
+    rating: 4.8,
+    review_count: 312,
+    is_featured: 1,
+  },
+  {
+    id: 'outing_bortalav_lake',
+    slug: 'bortalav-gaurishankar-lake',
+    name: 'Bortalav (Gaurishankar) Lake',
+    category: 'Lakes',
+    kind: 'place',
+    short_description: 'Scenic lakeside promenade popular for sunset strolls & casual meetups.',
+    description:
+      'Spread across a tranquil stretch in western Bhavnagar, Bortalav Lake features wide breezy paths, shimmering evening reflections, and plenty of room for group conversations and cycling.',
+    city: 'Bhavnagar',
+    area: 'Bortalav',
+    address: 'Gaurishankar Lake Road, Bhavnagar 364003',
+    latitude: 21.7510,
+    longitude: 72.1170,
+    cover_image_url: 'https://images.unsplash.com/photo-1439066615861-d1af74d74000?w=900&q=80',
+    gallery_urls: [],
+    things_to_do: ['Evening Walk', 'Lake Photography', 'Cycling', 'Picnic & Hangout'],
+    facilities: ['Promenade', 'Seating Benches', 'Food Carts', 'Parking'],
+    best_time_to_visit: '5:30 PM - 7:30 PM',
+    rating: 4.6,
+    review_count: 198,
+    is_featured: 0,
+  },
+  {
+    id: 'outing_takhteshwar_jam',
+    slug: 'takhteshwar-hilltop-sunset-jam',
+    name: 'Takhteshwar Hilltop Sunset Jam',
+    category: 'Music & Jam',
+    kind: 'activity',
+    short_description: 'Unplugged weekend singing & acoustic guitar sessions overlooking the city.',
+    description:
+      'Bring your guitar, ukulele, cajon or just your love for music! Local singers, musicians and listeners gather every weekend evening near the breezy hilltop steps.',
+    city: 'Bhavnagar',
+    area: 'Takhteshwar',
+    address: 'Takhteshwar Hill Viewpoint, Bhavnagar 364001',
+    latitude: 21.7568,
+    longitude: 72.1449,
+    cover_image_url: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=900&q=80',
+    gallery_urls: [],
+    things_to_do: ['Live Acoustic Jam', 'Group Singing', 'City Panorama Views', 'Meet Local Creators'],
+    facilities: ['Open Amphitheatre Steps', 'City Viewpoint', 'Nearby Cafes'],
+    best_time_to_visit: '6:00 PM - 8:30 PM',
+    rating: 4.9,
+    review_count: 87,
+    is_featured: 1,
+  },
+  {
+    id: 'outing_nilambag_photowalk',
+    slug: 'weekend-photography-walk',
+    name: 'Weekend Photography Walk',
+    category: 'Photography',
+    kind: 'activity',
+    short_description: 'Guided golden-hour street & heritage architecture photo walk.',
+    description:
+      'Open to smartphone and DSLR photographers alike. Explore classic arches, vibrant morning markets, and warm golden light with fellow TOLII creators.',
+    city: 'Bhavnagar',
+    area: 'Nilambag',
+    address: 'Nilambag Circle Heritage Route, Bhavnagar 364002',
+    latitude: 21.7712,
+    longitude: 72.1394,
+    cover_image_url: 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=900&q=80',
+    gallery_urls: [],
+    things_to_do: ['Street Photography', 'Composition Tips', 'Coffee Debrief After'],
+    facilities: ['Guided Route', 'Beginner Friendly'],
+    best_time_to_visit: '6:30 AM - 9:00 AM',
+    rating: 4.7,
+    review_count: 54,
+    is_featured: 0,
+  },
+];
+
+async function seedOutings(connOrPool) {
+  for (const o of OUTINGS_SEED) {
+    await connOrPool.execute(
+      `INSERT IGNORE INTO outing_places (
+         id, slug, name, category, kind, short_description, description,
+         city, area, address, latitude, longitude, cover_image_url,
+         gallery_urls, things_to_do, facilities, best_time_to_visit,
+         rating, review_count, is_featured, is_active
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      [
+        o.id,
+        o.slug,
+        o.name,
+        o.category,
+        o.kind,
+        o.short_description,
+        o.description,
+        o.city,
+        o.area,
+        o.address,
+        o.latitude,
+        o.longitude,
+        o.cover_image_url,
+        JSON.stringify(o.gallery_urls),
+        JSON.stringify(o.things_to_do),
+        JSON.stringify(o.facilities),
+        o.best_time_to_visit,
+        o.rating,
+        o.review_count,
+        o.is_featured,
+      ]
+    );
+  }
+}
+
 async function runSeeds(poolOverride = null) {
   const pool = poolOverride || getPool();
   const conn = await pool.getConnection();
@@ -380,6 +533,8 @@ async function runSeeds(poolOverride = null) {
       );
     }
 
+    await seedOutings(conn);
+
     await conn.execute(
       `INSERT INTO app_configs (config_key, config_value)
        VALUES ('app_settings', ?)
@@ -417,4 +572,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { runSeeds, SPORTS_SEED, VENUES_SEED, COURTS_SEED, COUPONS_SEED, COMMUNITIES_SEED, BANNERS_SEED };
+module.exports = { runSeeds, seedOutings, SPORTS_SEED, VENUES_SEED, COURTS_SEED, COUPONS_SEED, COMMUNITIES_SEED, BANNERS_SEED, OUTINGS_SEED };

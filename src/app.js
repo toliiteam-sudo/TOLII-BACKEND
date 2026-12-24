@@ -27,6 +27,8 @@ const cafeRoutes = require('./modules/cafes/cafeRoutes');
 const cafeOfferRoutes = require('./modules/cafes/cafeOfferRoutes');
 const cafeOwnerRoutes = require('./modules/cafes/cafeOwnerRoutes');
 const cafeAdminRoutes = require('./modules/cafes/cafeAdminRoutes');
+const outingRoutes = require('./modules/outings/outingRoutes');
+const outingAdminRoutes = require('./modules/outings/outingAdminRoutes');
 const whatsappRoutes = require('./modules/whatsapp/whatsappRoutes');
 
 function createApp() {
@@ -125,6 +127,7 @@ function createApp() {
   app.use('/api/users', userRoutes);
   app.use('/api/venues', venueRoutes);
   app.use('/api/cafes', cafeRoutes);
+  app.use('/api/outings', outingRoutes);
   app.use('/api', cafeOfferRoutes);
   app.use('/api/cafe-owner', cafeOwnerRoutes);
   app.use('/api/coupons', couponRoutes);
@@ -138,6 +141,7 @@ function createApp() {
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/admin', cafeAdminRoutes);
+  app.use('/api/admin', outingAdminRoutes);
   app.use('/api/whatsapp', whatsappRoutes);
 
   app.use(notFoundHandler);

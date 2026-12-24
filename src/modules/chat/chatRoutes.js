@@ -57,6 +57,21 @@ router.post(
         })
         .optional()
         .nullable(),
+      replyToMessageId: z.string().max(36).optional().nullable(),
+      replyTo: z
+        .object({
+          messageId: z.string().min(1).max(36),
+          senderId: z.string().max(36).optional().nullable(),
+          senderName: z.string().max(120).optional().default('User'),
+          text: z.string().max(1000).optional().default(''),
+          type: z
+            .enum(['text', 'image', 'video', 'location', 'poll', 'system'])
+            .optional()
+            .default('text'),
+          mediaUrl: z.string().max(512).optional().nullable(),
+        })
+        .optional()
+        .nullable(),
     }),
   }),
   asyncHandler(async (req, res) => {

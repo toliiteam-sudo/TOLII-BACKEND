@@ -1,6 +1,7 @@
 const { v4: uuidv4 } = require('uuid');
 const { getPool, withTransaction } = require('../../config/db');
 const { AppError } = require('../../middleware/errorHandler');
+const { parseJsonField } = require('../../utils/json');
 const { emitToRoom } = require('../../sockets/emitter');
 const {
   sendNotification,
@@ -100,6 +101,10 @@ async function getReceiptsSummaryMap(connOrPool, messageIds) {
 }
 
 function serializeMessage(r, poll = null, receiptSummary = null) {
+  const parsedReply = r.reply_to_json ? parseJsonField(r.reply_to_json, null) : null;
+  const replyToMessageId =
+    r.reply_to_message_id || (parsedReply && parsedReply.messageId ? String(parsedReply.messageId) : null);
+
   return {
     id: r.id,
     roomId: r.room_id,
@@ -109,6 +114,8 @@ function serializeMessage(r, poll = null, receiptSummary = null) {
     msgType: r.msg_type,
     eventType: r.event_type,
     targetUserId: r.target_user_id,
+    replyToMessageId,
+    replyTo: parsedReply,
     text: r.text_content,
     mediaAssetId: r.media_asset_id,
     mediaUrl: r.media_url,
@@ -273,12 +280,64 @@ async function sendMessage(userId, roomId, input) {
     if (msgType === 'location' && !previewText) previewText = input.location?.name || 'Shared a location';
     if (msgType === 'poll' && input.poll) previewText = `Poll: ${input.poll.question}`;
 
+    const rawReplyId =
+      (input.replyToMessageId && String(input.replyToMessageId).trim()) ||
+      (input.replyTo && input.replyTo.messageId && String(input.replyTo.messageId).trim()) ||
+      null;
+    let resolvedReplyId = rawReplyId ? rawReplyId.slice(0, 36) : null;
+    let resolvedReplyObj = null;
+
+    if (resolvedReplyId) {
+      const [quotedRows] = await conn.execute(
+        `SELECT id, sender_id, sender_name_snapshot, msg_type, text_content, media_url
+         FROM chat_messages
+         WHERE id = ? AND room_id = ?
+         LIMIT 1`,
+        [resolvedReplyId, roomId]
+      );
+      if (quotedRows.length > 0) {
+        const q = quotedRows[0];
+        resolvedReplyObj = {
+          messageId: q.id,
+          senderId: q.sender_id || '',
+          senderName: q.sender_name_snapshot || 'User',
+          text: String(q.text_content || '').slice(0, 1000),
+          type: q.msg_type || 'text',
+          ...(q.media_url ? { mediaUrl: q.media_url } : {}),
+        };
+      } else if (input.replyTo && typeof input.replyTo === 'object') {
+        resolvedReplyObj = {
+          messageId: resolvedReplyId,
+          senderId: input.replyTo.senderId ? String(input.replyTo.senderId).slice(0, 36) : '',
+          senderName: String(input.replyTo.senderName || 'User').slice(0, 120),
+          text: String(input.replyTo.text || '').slice(0, 1000),
+          type: String(input.replyTo.type || 'text').slice(0, 24),
+          ...(input.replyTo.mediaUrl
+            ? { mediaUrl: String(input.replyTo.mediaUrl).slice(0, 512) }
+            : {}),
+        };
+      }
+    } else if (input.replyTo && typeof input.replyTo === 'object' && input.replyTo.messageId) {
+      resolvedReplyId = String(input.replyTo.messageId).trim().slice(0, 36);
+      resolvedReplyObj = {
+        messageId: resolvedReplyId,
+        senderId: input.replyTo.senderId ? String(input.replyTo.senderId).slice(0, 36) : '',
+        senderName: String(input.replyTo.senderName || 'User').slice(0, 120),
+        text: String(input.replyTo.text || '').slice(0, 1000),
+        type: String(input.replyTo.type || 'text').slice(0, 24),
+        ...(input.replyTo.mediaUrl
+          ? { mediaUrl: String(input.replyTo.mediaUrl).slice(0, 512) }
+          : {}),
+      };
+    }
+
     await conn.execute(
       `INSERT INTO chat_messages (
          id, room_id, sender_id, sender_name_snapshot, sender_photo_snapshot,
-         msg_type, text_content, media_asset_id, media_url, media_mime_type, media_name,
+         msg_type, reply_to_message_id, reply_to_json, text_content,
+         media_asset_id, media_url, media_mime_type, media_name,
          location_lat, location_lng, location_name, location_address
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         messageId,
         roomId,
@@ -286,6 +345,8 @@ async function sendMessage(userId, roomId, input) {
         senderName,
         sender.photo_url || null,
         msgType,
+        resolvedReplyId,
+        resolvedReplyObj ? JSON.stringify(resolvedReplyObj) : null,
         previewText,
         input.mediaAssetId || null,
         input.mediaUrl || null,
