@@ -65,8 +65,6 @@ router.get(
       where.push('c.is_open_now = 1');
     } else if (filterNorm === 'budget_friendly') {
       where.push("(c.average_cost_for_two_rupees <= 600 OR LOWER(c.category) = 'budget friendly')");
-    } else if (filterNorm === 'popular') {
-      where.push('(c.is_featured = 1 OR c.review_count >= 1)');
     } else if (filterNorm === 'has_offers') {
       where.push(
         `EXISTS (
